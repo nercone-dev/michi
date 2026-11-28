@@ -1,0 +1,28 @@
+[package]
+name = "michi"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Training, evaluation and inference library and tools for Michi models."
+repository = "https://github.com/nercone-dev/michi"
+
+[features]
+default = []
+# AMD GPU backend (ROCm: HIP runtime + hipBLASLt). Requires hipcc at build time.
+hip = []
+# NVIDIA GPU backend (CUDA driver API + cuBLASLt). Requires nvcc at build time.
+cuda = []
+
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.140"
+toml = "0.9.2"
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "thin"
+debug = 1
+
+[profile.test]
+opt-level = 2

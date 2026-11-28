@@ -1,0 +1,42 @@
+# Michi 1 Medium (1016M total, 384M active): annealing (decay phase) on high-quality
+# data weighted to code and mathematics (.docs/michi-1-data.md, "Mixtures").
+# Starts from the final stable-phase checkpoint of runs/michi-1-medium with a fresh
+# optimizer state, so it warms up briefly, then decays over the rest.
+# 2 x 48 windows x 12288 tokens = 1,179,648 tokens per step; 3750 steps = 4.4B tokens.
+model = "march1/michi-1-medium"
+train_data = "data/anneal-codemath/train"
+val_data = "data/pretrain/val"
+out_dir = "runs/michi-1-medium-anneal"
+init_checkpoint = "runs/michi-1-medium"
+seq_len = 12288
+micro_batch = 2
+grad_accum = 48
+# Sized for a 16 GB GPU (RX 9060 XT): about 15.2 GB with Muon;
+# if it runs out of memory, store only ["global"] (12.3 GB, about 9% slower).
+# See docs/training.md, "Memory and speed settings".
+store_activations = ["global", "local"]
+steps = 3750
+checkpoint_every = 500
+checkpoint_keep = 2
+eval_every = 500
+eval_sequences = 64
+log_every = 10
+
+[schedule]
+lr = 6e-4
+min_lr = 3e-5
+warmup_steps = 100
+decay_steps = 3650
+
+[optimizer]
+# Muon for the block matrices, AdamW for the rest (.docs/optimizer.md;
+# the comparison with AdamW is in .docs/michi-1-experiments.md).
+kind = "muon"
+beta1 = 0.9
+beta2 = 0.95
+eps = 1e-8
+weight_decay = 0.1
+grad_clip = 1.0
+# The optimizer state (12 bytes per parameter) does not fit next to the
+# model on a 16 GB GPU; it stays in host memory.
+placement = "host"

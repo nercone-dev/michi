@@ -1,0 +1,39 @@
+# Michi 1 Base (259M total, 121M active): annealing (decay phase) on high-quality data.
+# Starts from the final stable-phase checkpoint of runs/michi-1-base with a fresh
+# optimizer state, so it warms up briefly, then decays over the rest.
+# 4 x 16 windows x 12288 tokens = 786,432 tokens per step; 3750 steps = 2.9B tokens.
+model = "march1/michi-1-base"
+train_data = "data/anneal/train"
+val_data = "data/pretrain/val"
+out_dir = "runs/michi-1-base-anneal"
+init_checkpoint = "runs/michi-1-base"
+seq_len = 12288
+micro_batch = 4
+grad_accum = 16
+# Sized for a 16 GB GPU (RX 9060 XT): about 13.9 GB with Muon.
+# See docs/training.md, "Memory and speed settings".
+store_activations = ["global", "local"]
+steps = 3750
+checkpoint_every = 1000
+checkpoint_keep = 2
+eval_every = 1000
+eval_sequences = 64
+log_every = 10
+
+[schedule]
+lr = 1.2e-3
+min_lr = 6e-5
+warmup_steps = 100
+decay_steps = 3650
+
+[optimizer]
+# Muon for the block matrices, AdamW for the rest (.docs/optimizer.md;
+# the comparison with AdamW is in .docs/michi-1-experiments.md).
+kind = "muon"
+beta1 = 0.9
+beta2 = 0.95
+eps = 1e-8
+weight_decay = 0.1
+grad_clip = 1.0
+# State in device memory, updated by one kernel (docs/training.md, "Memory and speed settings").
+placement = "device"

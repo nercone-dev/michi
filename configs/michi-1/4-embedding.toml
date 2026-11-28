@@ -1,0 +1,42 @@
+# Michi 1 Embedding (512M, from Michi 1 Small): contrastive training of sequence embeddings.
+# Starts from the annealed Michi 1 Small (before chat fine-tuning).
+# 256 groups (query, positive, hard negatives) per step; 3,000 steps = 768K groups.
+model = "march1/michi-1-small"
+train_data = "data/pairs/train"
+val_data = "data/pairs/val"
+out_dir = "runs/michi-1-embedding"
+init_checkpoint = "runs/michi-1-small-anneal"
+seq_len = 3072
+micro_batch = 8
+# The global stack keeps its activations instead of recomputing them (the
+# local stack takes no part in embeddings); micro_batch 8 fits a 16 GB GPU
+# (docs/training.md, "Memory and speed settings").
+store_activations = ["global"]
+steps = 3000
+checkpoint_every = 250
+checkpoint_keep = 2
+eval_every = 250
+eval_sequences = 1024
+log_every = 10
+
+[contrastive]
+groups = 256
+temperature = 0.02
+pooling = "last"
+symmetric = true
+
+[schedule]
+lr = 3e-5
+min_lr = 3e-6
+warmup_steps = 100
+decay_steps = 2900
+decay = "linear"
+
+[optimizer]
+beta1 = 0.9
+beta2 = 0.95
+eps = 1e-8
+weight_decay = 0.01
+grad_clip = 1.0
+# State in device memory, updated by one kernel (docs/training.md, "Memory and speed settings").
+placement = "device"

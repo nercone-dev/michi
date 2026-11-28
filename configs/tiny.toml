@@ -1,0 +1,20 @@
+# Smoke test on the CPU reference backend (minutes):
+#   michi train configs/tiny.toml --cpu
+model = "march1/tiny"
+train_data = "data/train"
+val_data = "data/val"
+out_dir = "runs/tiny"
+seq_len = 24
+micro_batch = 2
+grad_accum = 2
+steps = 20
+checkpoint_every = 10
+eval_every = 10
+eval_sequences = 4
+log_every = 1
+
+[schedule]
+lr = 1e-3
+min_lr = 1e-4
+warmup_steps = 5
+decay_steps = 5
