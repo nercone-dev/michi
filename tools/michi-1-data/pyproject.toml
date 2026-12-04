@@ -1,0 +1,22 @@
+[project]
+name = "michi-1-data"
+version = "0.1.0"
+description = "Downloads, converts and mixes the Michi 1 training and evaluation data."
+license = "MIT"
+requires-python = ">=3.8"
+dependencies = [
+    "huggingface_hub>=0.34",
+    "pyarrow>=15",
+    "zstandard>=0.22",
+    "numpy>=1.24",
+    "pillow>=10",
+    "soundfile>=0.12",
+    "soxr>=0.3",
+]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["michi_data"]

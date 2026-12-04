@@ -1,3 +1,7 @@
 /target
 /runs
 /data
+/data-work
+__pycache__/
+*.egg-info/
+/tools/michi-1-data/.venv

@@ -70,9 +70,62 @@ example `gfx1201` for the RX 9070 series). For NVIDIA GPUs, build with
 
 ## 3. Prepare the data
 
-Convert each source to JSONL (`{"text": ...}` for documents,
-`{"turns": [...]}` for conversations), mix it in the shares listed in
-`.docs/michi-1-data.md`, and write the shards:
+`tools/michi-1-data` downloads every source from Hugging Face (and COCO
+and DOCCI images from their own servers), converts it to JSONL, mixes it
+in the shares of `.docs/michi-1-data.md` and runs `michi prepare`. It
+needs Python 3.8 or later and a Hugging Face login that has accepted the
+terms of `amphion/Emilia-Dataset`, `Salesforce/xlam-function-calling-60k`
+and `Idavidrein/gpqa` (evaluation only).
+
+```bash
+cd tools/michi-1-data && python -m venv .venv && .venv/bin/pip install .
+```
+
+For each pool (`pretrain`, `anneal`, `anneal-codemath`, `anneal-long`,
+`sft`, `pairs`), build the JSONL files, then write the shards into
+`data/<pool>/train` and `data/<pool>/val`:
+
+```bash
+.venv/bin/python -m michi_data build pretrain --work ../../data-work --jobs 6
+```
+
+```bash
+.venv/bin/python -m michi_data prepare pretrain --work ../../data-work --data ../../data --michi ../../target/release/michi
+```
+
+`status POOL --work DIR` shows how far a build is; a build started again
+runs only the parts that did not finish. Each part reads only as much of
+its source as it needs, streaming the files over HTTP, so the whole
+series transfers a few hundred GB (images and audio are most of it). The
+JSONL files can be deleted after `prepare`. The benchmark task files
+(below, and `docs/inference.md`, "Benchmark tasks") are written with:
+
+```bash
+.venv/bin/python -m michi_data tasks --out ../../data/tasks
+```
+
+Two scripts run the same steps from the repository's root.
+`tools/michi-1-data/build.sh POOL JOBS` builds a pool after removing the
+unfinished parts of a stopped build (it refuses while a build of that pool
+is running). `tools/michi-1-data/prepare.sh POOL...` writes the shards and
+then marks each pool ready with `data/<pool>/.ready`, the file that
+`tools/michi-1-train/series.sh` waits for ("6. Train"). They keep the
+JSONL files, the download cache and the Python environment in a work
+directory, `~/michi-work` unless `MICHI_WORK` names another (`MICHI_POOLS`,
+`MICHI_DATA_CACHE` and `PYTHON` set each one separately; the comments at
+the top of each script list them):
+
+```bash
+python -m venv ~/michi-work/venv && ~/michi-work/venv/bin/pip install ./tools/michi-1-data
+```
+
+```bash
+tools/michi-1-data/build.sh pretrain 6 && tools/michi-1-data/prepare.sh pretrain
+```
+
+To prepare data of your own instead, convert each source to JSONL
+(`{"text": ...}` for documents, `{"turns": [...]}` for conversations),
+mix it, and write the shards:
 
 ```bash
 michi prepare --format jsonl --out data/pretrain/train pretrain/*.jsonl
@@ -114,7 +167,9 @@ Each output directory must be empty. Shards take 2 bytes per token, so the
 45B-token pretraining pool needs about 90 GB, plus its media payloads.
 
 Hold out a few thousand documents of every source for the validation sets;
-never put the same documents in both.
+never put the same documents in both. (`tools/michi-1-data` holds out one
+record in 256 by its hash, in every pool, so no pool trains on another
+pool's validation records.)
 
 Conversations: a turn has a `role` (`system`, `self` for the model, `other`
 for the user), optional `thoughts` (chain of thought) and `contents`. A
@@ -318,6 +373,19 @@ A run resumes from the newest checkpoint in its `out_dir` when started
 again with the same configuration and data (and, for an exact
 continuation, the same `gemm-device-*.json` files). If a run fails on
 memory, see "Memory and speed settings".
+
+`tools/michi-1-train/series.sh` runs every run of the series in the order
+above, growth included. It waits for each run's data to be marked ready
+(`data/<pool>/.ready`, written by `tools/michi-1-data/prepare.sh`), so it
+can be started while the later pools are still being built. A finished run
+is skipped and an unfinished one resumes, so the script can be started
+again after an interruption or a failure. It stops at the first failure,
+writes `runs/michi-1-<model>.finished` when a model's last run is done,
+and logs to `runs/series.log` and `runs/<config>.log`:
+
+```bash
+setsid nohup tools/michi-1-train/series.sh > /dev/null 2>&1 < /dev/null &
+```
 
 ## Time and cost
 
