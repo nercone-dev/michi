@@ -1,0 +1,45 @@
+name: Test
+
+# The CPU build, through nercone-dev/workflows. The runners have no GPU and neither hipcc nor
+# nvcc, so the features `hip` and `cuda` are left off: they are checked by hand
+# (.docs/development.md).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    uses: nercone-dev/workflows/.github/workflows/build.yml@main
+    with:
+      build-rust: true
+      rust-features: ""
+      build-rust-docs: true
+
+  test:
+    name: Test
+    needs: build
+    # security-events: write is for test-codeql, which uploads to code scanning.
+    permissions:
+      contents: read
+      security-events: write
+    uses: nercone-dev/workflows/.github/workflows/test.yml@main
+    with:
+      test-rust: true
+      rust-features: ""
+      # Cargo.toml declares no rust-version.
+      rust-msrv: false
+      test-rust-deny: true
+      test-osv: true
+      test-codeql: true
+      codeql-languages: actions,python,rust
