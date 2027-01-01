@@ -148,7 +148,7 @@ impl MediaEncoding {
         if pcm.is_empty() || !pcm.len().is_multiple_of(2) {
             return Err("audio needs a positive, even number of PCM bytes (16-bit samples)".into());
         }
-        let x: Vec<f32> = pcm.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
+        let x: Vec<f32> = pcm.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
         let s = Self::spectrogram();
         let mut frames = s.compute(&x);
         // Whole tokens: pad with silent frames.

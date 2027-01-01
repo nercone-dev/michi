@@ -461,7 +461,7 @@ impl Command for ChatCmd {
                             let _ = write!(out, "\x1b[2m");
                         } else if name == "<ThoughtEnd>" && thinking {
                             thinking = false;
-                            let _ = write!(out, "\x1b[0m\n");
+                            let _ = writeln!(out, "\x1b[0m");
                         } else if name == "<ContentEnd>" {
                             let _ = writeln!(out);
                         }
@@ -726,7 +726,7 @@ fn main() {
                     groups: args.num("groups", 64usize)?,
                     temperature: args.num("temperature", 0.05f64)?,
                 };
-                if c.micro_batch == 0 || !(c.temperature > 0.0) {
+                if c.micro_batch == 0 || c.temperature <= 0.0 || c.temperature.is_nan() {
                     return Err("--micro-batch and --temperature must be positive".into());
                 }
                 dispatch(&c, backend_name(&args)?, args.num("device", 0)?)

@@ -145,7 +145,9 @@ impl Shard {
         let mut bytes = vec![0u8; 2 * len];
         self.file.read_exact_at(&mut bytes, HEADER + 2 * start).map_err(|e| format!("{}: {}", self.path.display(), e))?;
         bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .enumerate()
             .map(|(i, c)| {
                 let raw = u16::from_le_bytes([c[0], c[1]]);

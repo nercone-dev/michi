@@ -164,7 +164,7 @@ impl MediaFile {
         let mut runs = Vec::with_capacity(count as usize);
         let mut next_pos = 0u64;
         let mut next_off = HEADER;
-        for c in bytes.chunks_exact(INDEX_ENTRY as usize) {
+        for c in bytes.as_chunks::<{ INDEX_ENTRY as usize }>().0 {
             let v = |i: usize| u64::from_le_bytes(c[8 * i..8 * i + 8].try_into().unwrap());
             let r = Run { position: v(0), tokens: v(1), length: v(2), offset: v(3) };
             let size = r.tokens.checked_mul(r.length);
