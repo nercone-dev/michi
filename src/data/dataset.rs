@@ -60,10 +60,7 @@ impl Dataset {
 
     /// `(file name, token count)` of every shard, in order.
     pub fn shard_list(&self) -> Vec<(String, u64)> {
-        self.shards
-            .iter()
-            .map(|s| (s.path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()), s.count))
-            .collect()
+        self.shards.iter().map(|s| (s.path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()), s.count)).collect()
     }
 
     pub fn tokens(&self) -> u64 {

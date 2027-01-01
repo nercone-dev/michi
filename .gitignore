@@ -5,3 +5,4 @@
 __pycache__/
 *.egg-info/
 /tools/michi-1-data/.venv
+.DS_Store

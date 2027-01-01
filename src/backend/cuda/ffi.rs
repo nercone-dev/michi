@@ -139,26 +139,11 @@ unsafe extern "C" {
     pub fn cublasLtCreate(handle: *mut cublasLtHandle_t) -> cublasStatus_t;
     pub fn cublasLtDestroy(handle: cublasLtHandle_t) -> cublasStatus_t;
 
-    pub fn cublasLtMatmulDescCreate(
-        desc: *mut cublasLtMatmulDesc_t,
-        compute: cublasComputeType_t,
-        scale: cudaDataType,
-    ) -> cublasStatus_t;
+    pub fn cublasLtMatmulDescCreate(desc: *mut cublasLtMatmulDesc_t, compute: cublasComputeType_t, scale: cudaDataType) -> cublasStatus_t;
     pub fn cublasLtMatmulDescDestroy(desc: cublasLtMatmulDesc_t) -> cublasStatus_t;
-    pub fn cublasLtMatmulDescSetAttribute(
-        desc: cublasLtMatmulDesc_t,
-        attr: cublasLtMatmulDescAttributes_t,
-        buf: *const c_void,
-        size: usize,
-    ) -> cublasStatus_t;
+    pub fn cublasLtMatmulDescSetAttribute(desc: cublasLtMatmulDesc_t, attr: cublasLtMatmulDescAttributes_t, buf: *const c_void, size: usize) -> cublasStatus_t;
 
-    pub fn cublasLtMatrixLayoutCreate(
-        layout: *mut cublasLtMatrixLayout_t,
-        dtype: cudaDataType,
-        rows: u64,
-        cols: u64,
-        ld: i64,
-    ) -> cublasStatus_t;
+    pub fn cublasLtMatrixLayoutCreate(layout: *mut cublasLtMatrixLayout_t, dtype: cudaDataType, rows: u64, cols: u64, ld: i64) -> cublasStatus_t;
     pub fn cublasLtMatrixLayoutDestroy(layout: cublasLtMatrixLayout_t) -> cublasStatus_t;
     pub fn cublasLtMatrixLayoutSetAttribute(
         layout: cublasLtMatrixLayout_t,

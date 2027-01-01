@@ -103,11 +103,7 @@ pub struct StTensor {
 }
 
 impl SafeTensors {
-    pub fn write(
-        path: &Path,
-        tensors: &[(String, Vec<usize>, StData)],
-        metadata: &BTreeMap<String, String>,
-    ) -> Result<(), String> {
+    pub fn write(path: &Path, tensors: &[(String, Vec<usize>, StData)], metadata: &BTreeMap<String, String>) -> Result<(), String> {
         let err = |e: std::io::Error| format!("{}: {}", path.display(), e);
         let mut header = serde_json::Map::new();
         if !metadata.is_empty() {
@@ -120,10 +116,7 @@ impl SafeTensors {
             }
             assert_eq!(shape.iter().product::<usize>(), data.len(), "{}: shape does not match data", name);
             let bytes = (data.len() * data.dtype().size()) as u64;
-            header.insert(
-                name.clone(),
-                serde_json::json!({ "dtype": data.dtype().name(), "shape": shape, "data_offsets": [offset, offset + bytes] }),
-            );
+            header.insert(name.clone(), serde_json::json!({ "dtype": data.dtype().name(), "shape": shape, "data_offsets": [offset, offset + bytes] }));
             offset += bytes;
         }
         let mut h = serde_json::to_vec(&serde_json::Value::Object(header)).unwrap();
@@ -206,8 +199,7 @@ impl SafeTensors {
         while done < n {
             let take = (n - done).min(1 << 20);
             let bytes = &mut buf[..take * size];
-            f.read_exact_at(bytes, data_start + t.start + (done * size) as u64)
-                .map_err(|e| format!("{}: {}", path.display(), e))?;
+            f.read_exact_at(bytes, data_start + t.start + (done * size) as u64).map_err(|e| format!("{}: {}", path.display(), e))?;
             for (i, c) in bytes.chunks_exact(size).enumerate() {
                 out[done + i] = match t.dtype {
                     StDType::F32 => f32::from_le_bytes([c[0], c[1], c[2], c[3]]),
@@ -309,13 +301,7 @@ impl Checkpoint {
     /// Write a checkpoint without optimizer state (weights, model state and
     /// `state.json`), as [`Self::save`] does. It can start a run
     /// (`init_checkpoint`) or serve inference, but not be resumed.
-    pub fn save_model(
-        dir: &Path,
-        layout: &ParamLayout,
-        state: &TrainState,
-        weights: &[f32],
-        model_state: &[(String, Vec<f32>)],
-    ) -> Result<PathBuf, String> {
+    pub fn save_model(dir: &Path, layout: &ParamLayout, state: &TrainState, weights: &[f32], model_state: &[(String, Vec<f32>)]) -> Result<PathBuf, String> {
         Self::store(dir, layout, state, weights, None, model_state, 1)
     }
 
@@ -340,14 +326,8 @@ impl Checkpoint {
             meta.insert("michi_embedding".to_string(), serde_json::json!({ "pooling": p }).to_string());
         }
         // F32 tensors first, so that every tensor is aligned to its element size.
-        let mut tensors: Vec<(String, Vec<usize>, StData)> =
-            model_state.iter().map(|(name, b)| (name.clone(), vec![b.len()], StData::F32(b))).collect();
-        tensors.extend(
-            layout
-                .entries
-                .iter()
-                .map(|e| (e.name.clone(), e.shape.clone(), StData::F32AsBF16(&master[e.offset..e.offset + e.numel()]))),
-        );
+        let mut tensors: Vec<(String, Vec<usize>, StData)> = model_state.iter().map(|(name, b)| (name.clone(), vec![b.len()], StData::F32(b))).collect();
+        tensors.extend(layout.entries.iter().map(|e| (e.name.clone(), e.shape.clone(), StData::F32AsBF16(&master[e.offset..e.offset + e.numel()]))));
         SafeTensors::write(&tmp.join("model.safetensors"), &tensors, &meta)?;
         if let Some((m, v, adam_t)) = optimizer {
             let n = master.len();
@@ -355,11 +335,7 @@ impl Checkpoint {
             om.insert("adam_step".to_string(), adam_t.to_string());
             SafeTensors::write(
                 &tmp.join("optimizer.safetensors"),
-                &[
-                    ("master".into(), vec![n], StData::F32(master)),
-                    ("m".into(), vec![n], StData::F32(m)),
-                    ("v".into(), vec![n], StData::F32(v)),
-                ],
+                &[("master".into(), vec![n], StData::F32(master)), ("m".into(), vec![n], StData::F32(m)), ("v".into(), vec![n], StData::F32(v))],
                 &om,
             )?;
         }
@@ -438,8 +414,7 @@ impl Checkpoint {
     /// `latest` checkpoint).
     pub fn resolve(path: &Path) -> Result<PathBuf, String> {
         if path.is_dir() && !path.join("model.safetensors").exists() {
-            return Self::latest(path)
-                .ok_or_else(|| format!("{}: no checkpoint (and no valid `latest`)", path.display()));
+            return Self::latest(path).ok_or_else(|| format!("{}: no checkpoint (and no valid `latest`)", path.display()));
         }
         if path.file_name().is_some_and(|n| n == "latest") {
             let dir = path.parent().unwrap_or(Path::new("."));
@@ -455,11 +430,7 @@ impl Checkpoint {
         let meta = SafeTensors::header(&file)?.metadata;
         let json = meta.get("michi_model").ok_or_else(|| format!("{}: no michi_model metadata", file.display()))?;
         serde_json::from_str(json).map_err(|e| {
-            format!(
-                "{}: cannot read the model configuration (written by an older version of michi, or for an unknown architecture?): {}",
-                file.display(),
-                e
-            )
+            format!("{}: cannot read the model configuration (written by an older version of michi, or for an unknown architecture?): {}", file.display(), e)
         })
     }
 
@@ -508,8 +479,7 @@ impl Checkpoint {
                 struct E {
                     pooling: Pooling,
                 }
-                let e: E =
-                    serde_json::from_str(j).map_err(|e| format!("{}: michi_embedding: {}", file.display(), e))?;
+                let e: E = serde_json::from_str(j).map_err(|e| format!("{}: michi_embedding: {}", file.display(), e))?;
                 Some(e.pooling)
             }
             None => None,
@@ -583,27 +553,13 @@ mod tests {
         let v: Vec<f32> = master.iter().map(|x| x * x).collect();
         let biases = vec![("global.layers.1.moe.bias".to_string(), vec![0.25, -0.5, 0.0, 1.0])];
         for step in 1..=3 {
-            let data = DataIdentity {
-                objective: "language".into(),
-                seq_len: 24,
-                seed: 1,
-                shards: vec![("a.mtok".into(), 100)],
-            };
-            let state =
-                TrainState { model: cfg.clone(), step, position: 10 * step, tokens: 100 * step, data, embedding: None };
+            let data = DataIdentity { objective: "language".into(), seq_len: 24, seed: 1, shards: vec![("a.mtok".into(), 100)] };
+            let state = TrainState { model: cfg.clone(), step, position: 10 * step, tokens: 100 * step, data, embedding: None };
             Checkpoint::save(&dir, &layout, &state, &master, &m, &v, step, &biases, 2).unwrap();
         }
         // Saving the same step again replaces it in place.
-        let data =
-            DataIdentity { objective: "language".into(), seq_len: 24, seed: 1, shards: vec![("a.mtok".into(), 100)] };
-        let state = TrainState {
-            model: cfg.clone(),
-            step: 3,
-            position: 30,
-            tokens: 300,
-            data: data.clone(),
-            embedding: Some(Pooling::Mean),
-        };
+        let data = DataIdentity { objective: "language".into(), seq_len: 24, seed: 1, shards: vec![("a.mtok".into(), 100)] };
+        let state = TrainState { model: cfg.clone(), step: 3, position: 30, tokens: 300, data: data.clone(), embedding: Some(Pooling::Mean) };
         Checkpoint::save(&dir, &layout, &state, &master, &m, &v, 3, &biases, 2).unwrap();
         let latest = Checkpoint::latest(&dir).unwrap();
         assert!(latest.ends_with("step-00000003"));

@@ -307,17 +307,7 @@ impl<B: Backend> Stack<B> {
     /// receives `mid + ffn(norm(mid))` with `mid = x + attn(norm(x))`. `out`
     /// must not be the same view as `x`.
     #[allow(clippy::too_many_arguments)]
-    pub fn block_forward(
-        &mut self,
-        be: &B,
-        p: &Params<B>,
-        blk: &BlockParams,
-        layer: usize,
-        b: usize,
-        s: usize,
-        x: &Buf<B>,
-        out: &Buf<B>,
-    ) {
+    pub fn block_forward(&mut self, be: &B, p: &Params<B>, blk: &BlockParams, layer: usize, b: usize, s: usize, x: &Buf<B>, out: &Buf<B>) {
         // A recomputing stack keeps `mid` only during a recomputation.
         let mid = if self.store { self.acts[layer].mid.clone() } else { out.clone() };
         self.block_forward_into(be, p, blk, layer, b, s, x, &mid, out, RoutingMode::Fresh);
@@ -367,17 +357,7 @@ impl<B: Backend> Stack<B> {
     /// entry and of the block input on return. Gradients are added to
     /// `p.grads`.
     #[allow(clippy::too_many_arguments)]
-    pub fn block_backward(
-        &mut self,
-        be: &B,
-        p: &Params<B>,
-        blk: &BlockParams,
-        layer: usize,
-        b: usize,
-        s: usize,
-        x: &Buf<B>,
-        dx: &Buf<B>,
-    ) {
+    pub fn block_backward(&mut self, be: &B, p: &Params<B>, blk: &BlockParams, layer: usize, b: usize, s: usize, x: &Buf<B>, dx: &Buf<B>) {
         let rows = self.check_shape(b, s);
         let d = self.cfg.dim;
         let a = self.slot(layer);
@@ -494,18 +474,7 @@ impl<B: Backend> Stack<B> {
     /// Dense SwiGLU on `x` (`rows x d`), added into `out`, with the
     /// intermediates in `acts[a]`.
     #[allow(clippy::too_many_arguments)]
-    fn dense_forward(
-        &self,
-        be: &B,
-        p: &Params<B>,
-        w13: ParamId,
-        w2: ParamId,
-        hidden: usize,
-        a: usize,
-        rows: usize,
-        x: &Buf<B>,
-        out: &Buf<B>,
-    ) {
+    fn dense_forward(&self, be: &B, p: &Params<B>, w13: ParamId, w2: ParamId, hidden: usize, a: usize, rows: usize, x: &Buf<B>, out: &Buf<B>) {
         let d = self.cfg.dim;
         let ac = &self.acts[a];
         be.gemm(&Gemm::new(false, true, rows, 2 * hidden, d, 1.0, x, &p.w(w13), 0.0, &ac.hx));
@@ -543,17 +512,7 @@ impl<B: Backend> Stack<B> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn ffn_forward(
-        &mut self,
-        be: &B,
-        p: &Params<B>,
-        ffn: &FfnParams,
-        a: usize,
-        rows: usize,
-        x: &Buf<B>,
-        out: &Buf<B>,
-        mode: RoutingMode,
-    ) {
+    fn ffn_forward(&mut self, be: &B, p: &Params<B>, ffn: &FfnParams, a: usize, rows: usize, x: &Buf<B>, out: &Buf<B>, mode: RoutingMode) {
         match ffn {
             FfnParams::Dense { w13, w2, hidden } => self.dense_forward(be, p, *w13, *w2, *hidden, a, rows, x, out),
             FfnParams::Moe { router, w13, w2, shared, moe_index } => {
@@ -569,20 +528,9 @@ impl<B: Backend> Stack<B> {
 
     /// Writes `self.dxn` = gradient of the feed-forward input.
     #[allow(clippy::too_many_arguments)]
-    fn ffn_backward(
-        &mut self,
-        be: &B,
-        p: &Params<B>,
-        ffn: &FfnParams,
-        a: usize,
-        rows: usize,
-        x: &Buf<B>,
-        dout: &Buf<B>,
-    ) {
+    fn ffn_backward(&mut self, be: &B, p: &Params<B>, ffn: &FfnParams, a: usize, rows: usize, x: &Buf<B>, dout: &Buf<B>) {
         match ffn {
-            FfnParams::Dense { w13, w2, hidden } => {
-                self.dense_backward(be, p, *w13, *w2, *hidden, a, rows, x, dout, false)
-            }
+            FfnParams::Dense { w13, w2, hidden } => self.dense_backward(be, p, *w13, *w2, *hidden, a, rows, x, dout, false),
             FfnParams::Moe { router, w13, w2, shared, moe_index } => {
                 if let Some(sh) = shared {
                     if let FfnParams::Dense { w13, w2, hidden } = **sh {
@@ -632,8 +580,7 @@ impl<B: Backend> Stack<B> {
         let s = &self.moe[slot];
         let mrows = s.routing.rows;
         let ac = &self.acts[a];
-        let (xg, ehx, eact, ey) =
-            (ac.xg.as_ref().unwrap(), ac.ehx.as_ref().unwrap(), ac.eact.as_ref().unwrap(), ac.ey.as_ref().unwrap());
+        let (xg, ehx, eact, ey) = (ac.xg.as_ref().unwrap(), ac.ehx.as_ref().unwrap(), ac.eact.as_ref().unwrap(), ac.ey.as_ref().unwrap());
         be.gather(x, &s.src_rows, xg, mrows, d);
         let (w13, w2) = (p.w(w13), p.w(w2));
         for (ex, &(start, cnt)) in s.routing.segments.iter().enumerate() {
@@ -677,14 +624,8 @@ impl<B: Backend> Stack<B> {
         let s = &self.moe[slot];
         let mrows = s.routing.rows;
         let ac = &self.acts[a];
-        let (xg, ehx, eact, ey) =
-            (ac.xg.as_ref().unwrap(), ac.ehx.as_ref().unwrap(), ac.eact.as_ref().unwrap(), ac.ey.as_ref().unwrap());
-        let (dey, dehx, deact, dex) = (
-            self.dey.clone().unwrap(),
-            self.dehx.clone().unwrap(),
-            self.deact.clone().unwrap(),
-            self.dex.clone().unwrap(),
-        );
+        let (xg, ehx, eact, ey) = (ac.xg.as_ref().unwrap(), ac.ehx.as_ref().unwrap(), ac.eact.as_ref().unwrap(), ac.ey.as_ref().unwrap());
+        let (dey, dehx, deact, dex) = (self.dey.clone().unwrap(), self.dehx.clone().unwrap(), self.deact.clone().unwrap(), self.dex.clone().unwrap());
         let dgate = self.dgate.clone().unwrap();
         be.zero(&dey.slice(0, mrows * d));
         be.combine_bwd(dout, ey, &s.pos, &s.gate, &dey, &dgate, rows, k, d);
@@ -707,39 +648,14 @@ impl<B: Backend> Stack<B> {
             let dhe = dehx.slice(start * 2 * h, cnt * 2 * h);
             let xe = xg.slice(start * d, cnt * d);
             let dxe = dex.slice(start * d, cnt * d);
-            be.gemm(&Gemm::new(
-                true,
-                false,
-                2 * h,
-                d,
-                cnt,
-                1.0,
-                &dhe,
-                &xe,
-                1.0,
-                &w13g.slice(ex * 2 * h * d, 2 * h * d),
-            ));
-            be.gemm(&Gemm::new(
-                false,
-                false,
-                cnt,
-                d,
-                2 * h,
-                1.0,
-                &dhe,
-                &w13w.slice(ex * 2 * h * d, 2 * h * d),
-                0.0,
-                &dxe,
-            ));
+            be.gemm(&Gemm::new(true, false, 2 * h, d, cnt, 1.0, &dhe, &xe, 1.0, &w13g.slice(ex * 2 * h * d, 2 * h * d)));
+            be.gemm(&Gemm::new(false, false, cnt, d, 2 * h, 1.0, &dhe, &w13w.slice(ex * 2 * h * d, 2 * h * d), 0.0, &dxe));
         }
         be.combine(&dex, &s.pos, None, &self.dxn, rows, k, d);
         let drouter = self.drouter.clone().unwrap();
         let aux = if m.aux_loss > 0.0 {
             let coef = self.aux_coef.clone().unwrap();
-            be.write(
-                &coef,
-                Host::F32(&Self::aux_coefficients(&s.routing.counts, rows, k, m.aux_loss * self.aux_scale)),
-            );
+            be.write(&coef, Host::F32(&Self::aux_coefficients(&s.routing.counts, rows, k, m.aux_loss * self.aux_scale)));
             Some(coef)
         } else {
             None

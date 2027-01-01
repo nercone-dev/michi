@@ -138,11 +138,7 @@ impl GroupBatch {
                 }
                 b.seqs.push(s);
             }
-            b.rows.push(GroupRows {
-                query: first,
-                positive: first + 1,
-                negatives: (first + 2..b.seqs.len()).collect(),
-            });
+            b.rows.push(GroupRows { query: first, positive: first + 1, negatives: (first + 2..b.seqs.len()).collect() });
         }
         Ok(b)
     }
@@ -431,8 +427,7 @@ impl<B: Backend + 'static> Trainer<B> {
                     }
                     None => (layout.init(cfg.seed), None),
                 };
-                let state =
-                    TrainState { model: model_cfg.clone(), step: 0, position: 0, tokens: 0, data: ident, embedding };
+                let state = TrainState { model: model_cfg.clone(), step: 0, position: 0, tokens: 0, data: ident, embedding };
                 (AdamW::new(&layout, init, threads), state, model_state)
             }
         };
@@ -452,9 +447,7 @@ impl<B: Backend + 'static> Trainer<B> {
         let mut data = data;
         if let Data::Contrastive { max_tokens, .. } = &mut data {
             // The local stack and head take no part in embeddings: keep them as they are.
-            let (unused, max) = replicas[0].run(move |r: &mut Replica<B>| {
-                (r.model.embed_unused(), EmbedPlan::max_tokens(&*r.model, r.model.max_len()))
-            });
+            let (unused, max) = replicas[0].run(move |r: &mut Replica<B>| (r.model.embed_unused(), EmbedPlan::max_tokens(&*r.model, r.model.max_len())));
             opt.freeze(unused);
             if max == 0 {
                 return Err(format!("seq_len {} is too short to embed any sequence", cfg.seq_len));
@@ -462,8 +455,7 @@ impl<B: Backend + 'static> Trainer<B> {
             *max_tokens = max;
         }
         let params = opt.master.len();
-        let muon = (cfg.optimizer.kind == OptimizerKind::Muon)
-            .then(|| MuonPlan { cfg: cfg.optimizer.muon.clone(), matrices: model_cfg.hidden_matrices() });
+        let muon = (cfg.optimizer.kind == OptimizerKind::Muon).then(|| MuonPlan { cfg: cfg.optimizer.muon.clone(), matrices: model_cfg.hidden_matrices() });
         let opt = match cfg.optimizer.placement {
             Placement::Host => {
                 let mut opt = opt;
@@ -479,13 +471,8 @@ impl<B: Backend + 'static> Trainer<B> {
                 Optimizer::Device
             }
         };
-        let log = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(out_dir.join("train.jsonl"))
-            .map_err(|e| e.to_string())?;
-        std::fs::write(out_dir.join("config.toml"), toml::to_string(&cfg).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
+        let log = std::fs::OpenOptions::new().create(true).append(true).open(out_dir.join("train.jsonl")).map_err(|e| e.to_string())?;
+        std::fs::write(out_dir.join("config.toml"), toml::to_string(&cfg).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         let t = Trainer { cfg, model_cfg, opt, params, state, replicas, data, out_dir, log };
         t.upload_weights();
         Ok(t)
@@ -516,8 +503,7 @@ impl<B: Backend + 'static> Trainer<B> {
                 sent.finish();
             }
             Optimizer::Device => {
-                self.replicas[0]
-                    .run(|r: &mut Replica<B>| r.opt.as_ref().unwrap().weights_bf16(&r.be, r.model.weights()));
+                self.replicas[0].run(|r: &mut Replica<B>| r.opt.as_ref().unwrap().weights_bf16(&r.be, r.model.weights()));
                 self.copy_weights_from_first();
             }
         }
@@ -548,9 +534,7 @@ impl<B: Backend + 'static> Trainer<B> {
                 .iter()
                 .map(|w| {
                     let vals = vals.clone();
-                    w.submit(move |r: &mut Replica<B>| {
-                        r.be.write(&r.model.weights().slice(start, vals.len()), Host::F32(&vals))
-                    })
+                    w.submit(move |r: &mut Replica<B>| r.be.write(&r.model.weights().slice(start, vals.len()), Host::F32(&vals)))
                 })
                 .collect();
             inflight = Some((vals, pending));
@@ -690,8 +674,7 @@ impl<B: Backend + 'static> Trainer<B> {
             return;
         }
         let cfg = &muon.plan.cfg;
-        let (mut grads_spare, mut u_spare, mut out_spare, mut rows_spare) =
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut grads_spare, mut u_spare, mut out_spare, mut rows_spare) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut next = Some(Replica::read_piece_grads(first, ps[0].clone(), Vec::new()));
         let mut running: Option<(usize, Pending<Orthogonalized>)> = None;
         for k in 0..ps.len() {
@@ -804,14 +787,7 @@ impl<B: Backend + 'static> Trainer<B> {
             stats.push(s);
         }
         let compute = t0.elapsed().as_secs_f64();
-        Ok(self.optimizer_step(lr, Self::sum_stats(stats)).map(|grad_norm| StepResult {
-            loss,
-            accuracy: None,
-            grad_norm,
-            compute,
-            tokens,
-            truncated: 0,
-        }))
+        Ok(self.optimizer_step(lr, Self::sum_stats(stats)).map(|grad_norm| StepResult { loss, accuracy: None, grad_norm, compute, tokens, truncated: 0 }))
     }
 
     /// Embed every sequence of `batch` without gradients, the micro-batches
@@ -819,8 +795,7 @@ impl<B: Backend + 'static> Trainer<B> {
     fn embed_batch(&self, batch: &GroupBatch, pooling: crate::arch::Pooling) -> (EmbedPlan, Vec<f32>, usize) {
         let need_len = {
             let seqs: Vec<usize> = batch.seqs.iter().map(|s| s.len()).collect();
-            self.replicas[0]
-                .run(move |r: &mut Replica<B>| -> Vec<usize> { seqs.iter().map(|&n| r.model.embed_len(n)).collect() })
+            self.replicas[0].run(move |r: &mut Replica<B>| -> Vec<usize> { seqs.iter().map(|&n| r.model.embed_len(n)).collect() })
         };
         let unit = self.model_cfg.seq_multiple();
         let plan = EmbedPlan::new(&need_len, self.cfg.micro_batch, unit, self.cfg.seq_len);
@@ -844,8 +819,7 @@ impl<B: Backend + 'static> Trainer<B> {
             d = dim;
         }
         // Back to plan order: batch j ran on replica j % n as its (j / n)-th.
-        let ordered: Vec<Vec<f32>> =
-            (0..plan.batches.len()).map(|j| std::mem::take(&mut parts[j % n][j / n])).collect();
+        let ordered: Vec<Vec<f32>> = (0..plan.batches.len()).map(|j| std::mem::take(&mut parts[j % n][j / n])).collect();
         let emb = plan.assemble(&ordered, batch.seqs.len(), d);
         (plan, emb, d)
     }
@@ -854,8 +828,7 @@ impl<B: Backend + 'static> Trainer<B> {
     fn contrastive_step(&mut self, lr: f32) -> Result<Result<StepResult, Skip>, String> {
         let Data::Contrastive { train, cfg, max_tokens, .. } = &mut self.data else { unreachable!() };
         let (cfg, max_tokens) = (cfg.clone(), *max_tokens);
-        let groups: Vec<Group> =
-            (0..cfg.groups as u64).map(|i| train.group(self.state.position + i)).collect::<Result<_, _>>()?;
+        let groups: Vec<Group> = (0..cfg.groups as u64).map(|i| train.group(self.state.position + i)).collect::<Result<_, _>>()?;
         let batch = GroupBatch::new(groups, max_tokens)?;
         self.state.tokens += batch.tokens();
         let t0 = Instant::now();
@@ -914,9 +887,7 @@ impl<B: Backend + 'static> Trainer<B> {
     pub fn master_weights(&self) -> Vec<f32> {
         match &self.opt {
             Optimizer::Host(o, _) => o.master.clone(),
-            Optimizer::Device => {
-                self.replicas[0].run(|r: &mut Replica<B>| r.opt.as_ref().unwrap().download_master(&r.be))
-            }
+            Optimizer::Device => self.replicas[0].run(|r: &mut Replica<B>| r.opt.as_ref().unwrap().download_master(&r.be)),
         }
     }
 
@@ -1073,8 +1044,7 @@ impl<B: Backend + 'static> Trainer<B> {
         let v = match &mut self.data {
             Data::Language { val, .. } => {
                 let Some(mut loader) = val.take() else { return Ok(()) };
-                let n =
-                    if self.cfg.eval_sequences == 0 { loader.ds.windows() as usize } else { self.cfg.eval_sequences };
+                let n = if self.cfg.eval_sequences == 0 { loader.ds.windows() as usize } else { self.cfg.eval_sequences };
                 let (report, loader) = self.replicas[0].run(move |r: &mut Replica<B>| {
                     let rep = Evaluator::run(&r.be, &mut *r.model, &mut loader, n);
                     (rep, loader)

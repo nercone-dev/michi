@@ -37,13 +37,7 @@ unsafe extern "C" {
     pub fn hipFree(ptr: *mut c_void) -> hipError_t;
     pub fn hipHostMalloc(ptr: *mut *mut c_void, size: usize, flags: c_uint) -> hipError_t;
     pub fn hipHostFree(ptr: *mut c_void) -> hipError_t;
-    pub fn hipMemcpyAsync(
-        dst: *mut c_void,
-        src: *const c_void,
-        size: usize,
-        kind: hipMemcpyKind,
-        stream: hipStream_t,
-    ) -> hipError_t;
+    pub fn hipMemcpyAsync(dst: *mut c_void, src: *const c_void, size: usize, kind: hipMemcpyKind, stream: hipStream_t) -> hipError_t;
     pub fn hipMemsetAsync(dst: *mut c_void, value: c_int, size: usize, stream: hipStream_t) -> hipError_t;
 
     pub fn hipStreamCreateWithFlags(stream: *mut hipStream_t, flags: c_uint) -> hipError_t;
@@ -128,11 +122,7 @@ unsafe extern "C" {
     pub fn hipblasLtCreate(handle: *mut hipblasLtHandle_t) -> hipblasStatus_t;
     pub fn hipblasLtDestroy(handle: hipblasLtHandle_t) -> hipblasStatus_t;
 
-    pub fn hipblasLtMatmulDescCreate(
-        desc: *mut hipblasLtMatmulDesc_t,
-        compute: hipblasComputeType_t,
-        scale: hipDataType,
-    ) -> hipblasStatus_t;
+    pub fn hipblasLtMatmulDescCreate(desc: *mut hipblasLtMatmulDesc_t, compute: hipblasComputeType_t, scale: hipDataType) -> hipblasStatus_t;
     pub fn hipblasLtMatmulDescDestroy(desc: hipblasLtMatmulDesc_t) -> hipblasStatus_t;
     pub fn hipblasLtMatmulDescSetAttribute(
         desc: hipblasLtMatmulDesc_t,
@@ -141,13 +131,7 @@ unsafe extern "C" {
         size: usize,
     ) -> hipblasStatus_t;
 
-    pub fn hipblasLtMatrixLayoutCreate(
-        layout: *mut hipblasLtMatrixLayout_t,
-        dtype: hipDataType,
-        rows: u64,
-        cols: u64,
-        ld: i64,
-    ) -> hipblasStatus_t;
+    pub fn hipblasLtMatrixLayoutCreate(layout: *mut hipblasLtMatrixLayout_t, dtype: hipDataType, rows: u64, cols: u64, ld: i64) -> hipblasStatus_t;
     pub fn hipblasLtMatrixLayoutDestroy(layout: hipblasLtMatrixLayout_t) -> hipblasStatus_t;
     pub fn hipblasLtMatrixLayoutSetAttribute(
         layout: hipblasLtMatrixLayout_t,

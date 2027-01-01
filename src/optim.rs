@@ -77,25 +77,12 @@ impl Update {
         if !grad_norm.is_finite() {
             return Err(format!("gradient norm is {}; step skipped", grad_norm));
         }
-        let clip = if cfg.grad_clip > 0.0 && grad_norm > cfg.grad_clip as f64 {
-            (cfg.grad_clip as f64 / grad_norm) as f32
-        } else {
-            1.0
-        };
+        let clip = if cfg.grad_clip > 0.0 && grad_norm > cfg.grad_clip as f64 { (cfg.grad_clip as f64 / grad_norm) as f32 } else { 1.0 };
         *t += 1;
         let (b1, b2) = (cfg.beta1, cfg.beta2);
         let bc1 = 1.0 - (b1 as f64).powi(*t as i32);
         let bc2 = 1.0 - (b2 as f64).powi(*t as i32);
-        Ok(Update {
-            lr,
-            step: (lr as f64 / bc1) as f32,
-            bc2_sqrt: bc2.sqrt() as f32,
-            clip,
-            beta1: b1,
-            beta2: b2,
-            eps: cfg.eps,
-            weight_decay: cfg.weight_decay,
-        })
+        Ok(Update { lr, step: (lr as f64 / bc1) as f32, bc2_sqrt: bc2.sqrt() as f32, clip, beta1: b1, beta2: b2, eps: cfg.eps, weight_decay: cfg.weight_decay })
     }
 
     /// The per-element constants for elements with or without weight decay.
@@ -128,17 +115,7 @@ impl AdamW {
         let n = master.len();
         let decay = layout.decay_ranges();
         let threads = if threads > 0 { threads } else { std::thread::available_parallelism().map_or(1, |n| n.get()) };
-        let mut a = AdamW {
-            master,
-            m: vec![0.0; n],
-            v: vec![0.0; n],
-            t: 0,
-            decay,
-            frozen: Vec::new(),
-            excluded: Vec::new(),
-            updated: Vec::new(),
-            threads,
-        };
+        let mut a = AdamW { master, m: vec![0.0; n], v: vec![0.0; n], t: 0, decay, frozen: Vec::new(), excluded: Vec::new(), updated: Vec::new(), threads };
         a.updated = a.segments();
         a
     }
@@ -256,13 +233,7 @@ impl AdamW {
     /// One whole AdamW step with learning rate `lr` over all of `grads`;
     /// writes the new weights as BF16 bits into `out`. Non-finite gradients
     /// abort the step (returning an error) without changing any state.
-    pub fn step(
-        &mut self,
-        grads: &[f32],
-        lr: f32,
-        cfg: &OptimizerConfig,
-        out: &mut [u16],
-    ) -> Result<StepStats, String> {
+    pub fn step(&mut self, grads: &[f32], lr: f32, cfg: &OptimizerConfig, out: &mut [u16]) -> Result<StepStats, String> {
         let n = self.master.len();
         assert!(grads.len() == n && out.len() == n);
         let grad_norm = self.norm(grads);
@@ -378,17 +349,7 @@ impl NewtonSchulz {
     /// Returns the view of `x` or `y` that holds the result; the other is
     /// overwritten.
     #[allow(clippy::too_many_arguments)]
-    pub fn run<B: Backend>(
-        &self,
-        be: &B,
-        x: &Buf<B>,
-        y: &Buf<B>,
-        a: &Buf<B>,
-        b: &Buf<B>,
-        batch: usize,
-        rows: usize,
-        cols: usize,
-    ) -> Buf<B> {
+    pub fn run<B: Backend>(&self, be: &B, x: &Buf<B>, y: &Buf<B>, a: &Buf<B>, b: &Buf<B>, batch: usize, rows: usize, cols: usize) -> Buf<B> {
         let (r, c) = (rows, cols);
         let n = r * c;
         let s = r.min(c);
@@ -399,19 +360,9 @@ impl NewtonSchulz {
         for _ in 0..self.steps {
             // A = X X^T or X^T X: [s, s] per matrix.
             if r <= c {
-                be.gemm(&Gemm::new(false, true, r, r, c, 1.0, &cur, &cur, 0.0, &a).strided(
-                    batch,
-                    (c, n),
-                    (c, n),
-                    (r, ss),
-                ));
+                be.gemm(&Gemm::new(false, true, r, r, c, 1.0, &cur, &cur, 0.0, &a).strided(batch, (c, n), (c, n), (r, ss)));
             } else {
-                be.gemm(&Gemm::new(true, false, c, c, r, 1.0, &cur, &cur, 0.0, &a).strided(
-                    batch,
-                    (c, n),
-                    (c, n),
-                    (c, ss),
-                ));
+                be.gemm(&Gemm::new(true, false, c, c, r, 1.0, &cur, &cur, 0.0, &a).strided(batch, (c, n), (c, n), (c, ss)));
             }
             // B = b A + c A A
             be.copy(&a, &b);
@@ -419,19 +370,9 @@ impl NewtonSchulz {
             // X' = a X + B X or a X + X B
             be.copy(&cur, &next);
             if r <= c {
-                be.gemm(&Gemm::new(false, false, r, c, r, 1.0, &b, &cur, ca, &next).strided(
-                    batch,
-                    (r, ss),
-                    (c, n),
-                    (c, n),
-                ));
+                be.gemm(&Gemm::new(false, false, r, c, r, 1.0, &b, &cur, ca, &next).strided(batch, (r, ss), (c, n), (c, n)));
             } else {
-                be.gemm(&Gemm::new(false, false, r, c, c, 1.0, &cur, &b, ca, &next).strided(
-                    batch,
-                    (c, n),
-                    (c, ss),
-                    (c, n),
-                ));
+                be.gemm(&Gemm::new(false, false, r, c, c, 1.0, &cur, &b, ca, &next).strided(batch, (c, n), (c, ss), (c, n)));
             }
             std::mem::swap(&mut cur, &mut next);
         }
@@ -452,13 +393,8 @@ impl MuonPlan {
     /// RMS of 1 ([`RowNormStep`]); otherwise its singular values are about 1,
     /// so its RMS is about `1 / sqrt(max(rows, cols))`.
     pub fn scale(&self, rows: usize, cols: usize) -> f64 {
-        if self.cfg.row_norm {
-            self.cfg.rms as f64
-        } else {
-            self.cfg.rms as f64 * (rows.max(cols) as f64).sqrt()
-        }
+        if self.cfg.row_norm { self.cfg.rms as f64 } else { self.cfg.rms as f64 * (rows.max(cols) as f64).sqrt() }
     }
-
 
     /// The descent constants of the matrices of piece `p` in step `u`.
     pub fn descent(&self, p: &MuonPiece, u: &Update) -> DescentStep {
@@ -605,16 +541,7 @@ impl<B: Backend> DeviceMuon<B> {
     /// Update every planned matrix with `u` (its learning rate, clipping and
     /// weight decay).
     #[allow(clippy::too_many_arguments)]
-    fn step(
-        &self,
-        be: &B,
-        master: &Buf<B>,
-        mom: &Buf<B>,
-        v: &Buf<B>,
-        grads: &Buf<B>,
-        weights: &Buf<B>,
-        u: &Update,
-    ) {
+    fn step(&self, be: &B, master: &Buf<B>, mom: &Buf<B>, v: &Buf<B>, grads: &Buf<B>, weights: &Buf<B>, u: &Update) {
         let cfg = &self.plan.cfg;
         let nesterov = NesterovStep { clip: u.clip, beta: cfg.momentum };
         for p in &self.pieces {
@@ -630,7 +557,11 @@ impl<B: Backend> DeviceMuon<B> {
                 let mut at = 0;
                 for (offset, len) in p.row_runs() {
                     let (state, ws) = (v.slice(offset, len), self.ws.rows.slice(at, len));
-                    if into_ws { be.copy(&state, &ws) } else { be.copy(&ws, &state) }
+                    if into_ws {
+                        be.copy(&state, &ws)
+                    } else {
+                        be.copy(&ws, &state)
+                    }
                     at += len;
                 }
             };
@@ -747,13 +678,7 @@ impl HostMuon {
     /// Run `f` on `threads` threads over matching parts of the arena runs
     /// `runs`, the packed input `inp` and the packed output `out` (empty, or
     /// as long as `inp`).
-    fn parallel<I: Sync>(
-        threads: usize,
-        runs: Vec<&mut [f32]>,
-        inp: &[I],
-        mut out: &mut [f32],
-        f: impl Fn(&mut [f32], &[I], &mut [f32]) + Sync,
-    ) {
+    fn parallel<I: Sync>(threads: usize, runs: Vec<&mut [f32]>, inp: &[I], mut out: &mut [f32], f: impl Fn(&mut [f32], &[I], &mut [f32]) + Sync) {
         let total: usize = runs.iter().map(|r| r.len()).sum();
         assert!(inp.len() == total && (out.is_empty() || out.len() == total), "Muon: packed length mismatch");
         // Each thread takes `per` consecutive packed elements, which may
@@ -843,15 +768,7 @@ impl<B: Backend> DeviceOptimizer<B> {
     /// One step with learning rate `lr` from the gradients `grads` (whose
     /// global norm is `grad_norm`), writing the new weights to `weights`. A
     /// non-finite norm is an error and changes nothing.
-    pub fn step(
-        &mut self,
-        be: &B,
-        grads: &Buf<B>,
-        weights: &Buf<B>,
-        grad_norm: f64,
-        lr: f32,
-        cfg: &OptimizerConfig,
-    ) -> Result<(), String> {
+    pub fn step(&mut self, be: &B, grads: &Buf<B>, weights: &Buf<B>, grad_norm: f64, lr: f32, cfg: &OptimizerConfig) -> Result<(), String> {
         let u = Update::next(&mut self.t, grad_norm, lr, cfg)?;
         let (with, without) = (u.element(true), u.element(false));
         for &(s, e, decays) in &self.segments {
@@ -898,8 +815,7 @@ mod tests {
         let mut opt = AdamW::new(&layout, init.clone(), 3);
         let cfg = OptimizerConfig { weight_decay: 0.1, grad_clip: 0.0, threads: 3, ..Default::default() };
         let mask = layout.decay_mask();
-        let (mut p, mut m, mut v) =
-            (init.iter().map(|&x| x as f64).collect::<Vec<_>>(), vec![0.0f64; n], vec![0.0f64; n]);
+        let (mut p, mut m, mut v) = (init.iter().map(|&x| x as f64).collect::<Vec<_>>(), vec![0.0f64; n], vec![0.0f64; n]);
         let mut out = vec![0u16; n];
         for t in 1..=3 {
             let g: Vec<f32> = (0..n).map(|i| (((i * 7 + t) % 13) as f32 - 6.0) * 0.003).collect();
@@ -1153,15 +1069,7 @@ mod tests {
             let mut got = vec![0.0f32; n];
             be.read_f32(&out, &mut got);
             for i in 0..n {
-                assert!(
-                    (got[i] as f64 - expect[i]).abs() < 1e-4,
-                    "{}x{} element {}: {} vs {}",
-                    r,
-                    cols,
-                    i,
-                    got[i],
-                    expect[i]
-                );
+                assert!((got[i] as f64 - expect[i]).abs() < 1e-4, "{}x{} element {}: {} vs {}", r, cols, i, got[i], expect[i]);
             }
         }
     }
@@ -1219,8 +1127,7 @@ mod tests {
         for m in &plan.matrices {
             muon_elem[m.range().0..m.range().1].fill(true);
         }
-        let (mut p, mut m1, mut v) =
-            (init.iter().map(|&x| x as f64).collect::<Vec<_>>(), vec![0.0f64; n], vec![0.0f64; n]);
+        let (mut p, mut m1, mut v) = (init.iter().map(|&x| x as f64).collect::<Vec<_>>(), vec![0.0f64; n], vec![0.0f64; n]);
         let mu = plan.cfg.momentum as f64;
         let (row_norm, row_beta, eps) = (plan.cfg.row_norm, plan.cfg.row_beta as f64, plan.cfg.eps as f64);
         // Row statistics, at the start of each matrix's range.
@@ -1329,8 +1236,7 @@ mod tests {
             let u = host.prepare(norm, 2e-2, &cfg).unwrap();
             for p in &muon.pieces {
                 let size = p.rows * p.cols;
-                let packed: Vec<f32> =
-                    p.runs.iter().flat_map(|&(o, c)| g[o..o + c * size].iter().copied()).collect();
+                let packed: Vec<f32> = p.runs.iter().flat_map(|&(o, c)| g[o..o + c * size].iter().copied()).collect();
                 let mut dirs = vec![0.0; packed.len()];
                 muon.look_ahead(&mut host, p, &packed, &u, &mut dirs);
                 be.write(&ws.u.slice(0, dirs.len()), Host::F32(&dirs));
@@ -1364,8 +1270,7 @@ mod tests {
     fn muon_pieces_cover_the_plan() {
         let model = Arch::MArch1.preset("michi-1-base").unwrap();
         for workspace in [1, 1 << 20, MuonConfig::default().workspace, usize::MAX / 2] {
-            let plan =
-                MuonPlan { cfg: MuonConfig { workspace, ..MuonConfig::default() }, matrices: model.hidden_matrices() };
+            let plan = MuonPlan { cfg: MuonConfig { workspace, ..MuonConfig::default() }, matrices: model.hidden_matrices() };
             let mut seen: Vec<(usize, usize, usize)> = Vec::new();
             for p in plan.pieces() {
                 let size = p.rows * p.cols;
@@ -1374,11 +1279,8 @@ mod tests {
                     seen.extend((0..count).map(|i| (offset + i * size, p.rows, p.cols)));
                 }
             }
-            let mut expect: Vec<(usize, usize, usize)> = plan
-                .matrices
-                .iter()
-                .flat_map(|m| (0..m.batch).map(move |i| (m.offset + i * m.size(), m.rows, m.cols)))
-                .collect();
+            let mut expect: Vec<(usize, usize, usize)> =
+                plan.matrices.iter().flat_map(|m| (0..m.batch).map(move |i| (m.offset + i * m.size(), m.rows, m.cols))).collect();
             seen.sort();
             expect.sort();
             assert_eq!(seen, expect, "workspace {}", workspace);

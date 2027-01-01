@@ -99,17 +99,7 @@ pub trait Runtime: Sized + Send + Sync + 'static {
     /// Run a planned product: `c = alpha * op(a) op(b) + beta * c` in the
     /// row-major terms of [`Gemm`].
     #[allow(clippy::too_many_arguments)]
-    fn matmul(
-        &self,
-        plan: &Self::Plan,
-        alpha: f32,
-        a: DevicePtr,
-        b: DevicePtr,
-        beta: f32,
-        c: DevicePtr,
-        workspace: DevicePtr,
-        workspace_bytes: usize,
-    );
+    fn matmul(&self, plan: &Self::Plan, alpha: f32, a: DevicePtr, b: DevicePtr, beta: f32, c: DevicePtr, workspace: DevicePtr, workspace_bytes: usize);
 
     /// [`Backend::attention`].
     #[allow(clippy::too_many_arguments)]
@@ -516,16 +506,7 @@ impl<R: Runtime> Gpu<R> {
     /// adds into `c` writes a scratch buffer instead; one that overwrites it
     /// may write `c`, which the real product overwrites next.
     #[allow(clippy::too_many_arguments)]
-    fn fastest(
-        &self,
-        plan: &mut R::Plan,
-        shape: &GemmShape,
-        alpha: f32,
-        a: DevicePtr,
-        b: DevicePtr,
-        beta: f32,
-        c: &Buf<Self>,
-    ) -> usize {
+    fn fastest(&self, plan: &mut R::Plan, shape: &GemmShape, alpha: f32, a: DevicePtr, b: DevicePtr, beta: f32, c: &Buf<Self>) -> usize {
         let n = R::candidates(plan);
         if n < 2 {
             return 0;
@@ -594,37 +575,17 @@ impl<R: Runtime> Gpu<R> {
         let (sa, sb) = (kc * g.lda, kc * g.ldb);
         let transposed = m > n;
         let p = if transposed {
-            Gemm::new(true, false, n, m, kc, g.alpha, g.b, g.a, 0.0, &partial).strided(
-                parts,
-                (g.ldb, sb),
-                (g.lda, sa),
-                (m, m * n),
-            )
+            Gemm::new(true, false, n, m, kc, g.alpha, g.b, g.a, 0.0, &partial).strided(parts, (g.ldb, sb), (g.lda, sa), (m, m * n))
         } else {
-            Gemm::new(true, false, m, n, kc, g.alpha, g.a, g.b, 0.0, &partial).strided(
-                parts,
-                (g.lda, sa),
-                (g.ldb, sb),
-                (n, m * n),
-            )
+            Gemm::new(true, false, m, n, kc, g.alpha, g.a, g.b, 0.0, &partial).strided(parts, (g.lda, sa), (g.ldb, sb), (n, m * n))
         };
         p.validate();
         self.matmul(&GemmShape::of(&p), p.alpha, Self::addr(p.a), Self::addr(p.b), 0.0, &partial);
         let args = Args::new().ptr(Self::addr(&partial)).ptr(Self::addr(g.c));
         if transposed {
-            self.launch(
-                self.k.sum_parts_t,
-                (m.div_ceil(32) as u32, n.div_ceil(32) as u32, 1),
-                THREADS,
-                args.i32(m).i32(n).i64(g.ldc).i32(parts).f32(g.beta),
-            );
+            self.launch(self.k.sum_parts_t, (m.div_ceil(32) as u32, n.div_ceil(32) as u32, 1), THREADS, args.i32(m).i32(n).i64(g.ldc).i32(parts).f32(g.beta));
         } else {
-            self.launch(
-                self.k.sum_parts,
-                (blocks(m * n), 1, 1),
-                THREADS,
-                args.i64(m).i32(n).i64(g.ldc).i32(parts).f32(g.beta),
-            );
+            self.launch(self.k.sum_parts, (blocks(m * n), 1, 1), THREADS, args.i64(m).i32(n).i64(g.ldc).i32(parts).f32(g.beta));
         }
     }
 
@@ -860,23 +821,13 @@ impl<R: Runtime> Backend for Gpu<R> {
     fn to_bf16(&self, src: &Buf<Self>, dst: &Buf<Self>) {
         assert!(src.dtype == DType::F32 && dst.dtype == DType::BF16 && src.len == dst.len, "to_bf16: bad operands");
         let n = src.len;
-        self.launch(
-            self.k.to_bf16,
-            (blocks(n), 1, 1),
-            THREADS,
-            Args::new().ptr(Self::addr(src)).ptr(Self::addr(dst)).i64(n),
-        );
+        self.launch(self.k.to_bf16, (blocks(n), 1, 1), THREADS, Args::new().ptr(Self::addr(src)).ptr(Self::addr(dst)).i64(n));
     }
 
     fn add(&self, src: &Buf<Self>, dst: &Buf<Self>) {
         assert!(src.dtype == DType::F32 && dst.dtype == DType::F32 && src.len == dst.len, "add: bad operands");
         let n = src.len;
-        self.launch(
-            self.k.add_f32,
-            (blocks(n), 1, 1),
-            THREADS,
-            Args::new().ptr(Self::addr(src)).ptr(Self::addr(dst)).i64(n),
-        );
+        self.launch(self.k.add_f32, (blocks(n), 1, 1), THREADS, Args::new().ptr(Self::addr(src)).ptr(Self::addr(dst)).i64(n));
     }
 
     fn sum_squares(&self, x: &Buf<Self>) -> f64 {
@@ -888,12 +839,7 @@ impl<R: Runtime> Backend for Gpu<R> {
         let parts = n.div_ceil(SUMSQ_CHUNK);
         assert!(parts < 1 << 31, "sum_squares: buffer too large");
         let partial = self.scratch(parts);
-        self.launch(
-            self.k.sum_squares,
-            (parts as u32, 1, 1),
-            THREADS,
-            Args::new().ptr(Self::addr(x)).ptr(Self::addr(&partial)).i64(n).i32(SUMSQ_CHUNK),
-        );
+        self.launch(self.k.sum_squares, (parts as u32, 1, 1), THREADS, Args::new().ptr(Self::addr(x)).ptr(Self::addr(&partial)).i64(n).i32(SUMSQ_CHUNK));
         let mut p = vec![0.0f32; parts];
         self.read_f32(&partial, &mut p);
         p.iter().map(|&v| v as f64).sum()
@@ -975,21 +921,9 @@ impl<R: Runtime> Backend for Gpu<R> {
             self.k.row_stats,
             (rows as u32, batch as u32, 1),
             THREADS,
-            Args::new()
-                .ptr(Self::addr(o))
-                .ptr(Self::addr(v))
-                .ptr(Self::addr(&d))
-                .ptr(Self::addr(&t))
-                .i32(cols)
-                .f32(s.beta)
-                .f32(s.eps),
+            Args::new().ptr(Self::addr(o)).ptr(Self::addr(v)).ptr(Self::addr(&d)).ptr(Self::addr(&t)).i32(cols).f32(s.beta).f32(s.eps),
         );
-        self.launch(
-            self.k.row_total,
-            (batch as u32, 1, 1),
-            THREADS,
-            Args::new().ptr(Self::addr(&t)).ptr(Self::addr(&den)).i32(rows).i32(cols).f32(s.eps),
-        );
+        self.launch(self.k.row_total, (batch as u32, 1, 1), THREADS, Args::new().ptr(Self::addr(&t)).ptr(Self::addr(&den)).i32(rows).i32(cols).f32(s.eps));
         self.launch(
             self.k.row_scale,
             (blocks(rows * cols), batch as u32, 1),
@@ -1017,13 +951,7 @@ impl<R: Runtime> Backend for Gpu<R> {
             self.k.embedding,
             (n as u32, 1, 1),
             THREADS,
-            Args::new()
-                .ptr(Self::addr(ids))
-                .ptr(Self::addr(table))
-                .ptr(Self::addr(out))
-                .i64(n)
-                .i32(e)
-                .i32(accumulate as usize),
+            Args::new().ptr(Self::addr(ids)).ptr(Self::addr(table)).ptr(Self::addr(out)).i64(n).i32(e).i32(accumulate as usize),
         );
     }
 
@@ -1045,39 +973,19 @@ impl<R: Runtime> Backend for Gpu<R> {
         let sorted = ints.slice(2 * chunks * vocab + vocab + 1, n);
         let grid = (chunks as u32, 1, 1);
         let block = EMBED_CHUNK as u32;
-        self.launch(
-            self.k.embed_count,
-            grid,
-            block,
-            Args::new().ptr(Self::addr(ids)).ptr(Self::addr(&counts)).i64(n).i32(vocab),
-        );
+        self.launch(self.k.embed_count, grid, block, Args::new().ptr(Self::addr(ids)).ptr(Self::addr(&counts)).i64(n).i32(vocab));
         self.launch(
             self.k.embed_scan,
             (1, 1, 1),
             THREADS,
-            Args::new()
-                .ptr(Self::addr(&counts))
-                .ptr(Self::addr(&starts))
-                .ptr(Self::addr(&offsets))
-                .i32(chunks)
-                .i32(vocab),
+            Args::new().ptr(Self::addr(&counts)).ptr(Self::addr(&starts)).ptr(Self::addr(&offsets)).i32(chunks).i32(vocab),
         );
-        self.launch(
-            self.k.embed_scatter,
-            grid,
-            block,
-            Args::new().ptr(Self::addr(ids)).ptr(Self::addr(&starts)).ptr(Self::addr(&sorted)).i64(n).i32(vocab),
-        );
+        self.launch(self.k.embed_scatter, grid, block, Args::new().ptr(Self::addr(ids)).ptr(Self::addr(&starts)).ptr(Self::addr(&sorted)).i64(n).i32(vocab));
         self.launch(
             self.k.embed_sum,
             (vocab as u32, e.div_ceil(THREADS as usize) as u32, 1),
             THREADS,
-            Args::new()
-                .ptr(Self::addr(&sorted))
-                .ptr(Self::addr(&offsets))
-                .ptr(Self::addr(dout))
-                .ptr(Self::addr(dtable))
-                .i32(e),
+            Args::new().ptr(Self::addr(&sorted)).ptr(Self::addr(&offsets)).ptr(Self::addr(dout)).ptr(Self::addr(dtable)).i32(e),
         );
     }
 
@@ -1087,42 +995,18 @@ impl<R: Runtime> Backend for Gpu<R> {
             self.k.rmsnorm,
             (rows as u32, 1, 1),
             THREADS,
-            Args::new()
-                .ptr(Self::addr(x))
-                .ptr(Self::addr(w))
-                .ptr(Self::addr(y))
-                .ptr(Self::addr(rstd))
-                .i64(rows)
-                .i32(d)
-                .f32(eps),
+            Args::new().ptr(Self::addr(x)).ptr(Self::addr(w)).ptr(Self::addr(y)).ptr(Self::addr(rstd)).i64(rows).i32(d).f32(eps),
         );
     }
 
-    fn rmsnorm_bwd(
-        &self,
-        dy: &Buf<Self>,
-        x: &Buf<Self>,
-        w: &Buf<Self>,
-        rstd: &Buf<Self>,
-        dx: &Buf<Self>,
-        dw: &Buf<Self>,
-        rows: usize,
-        d: usize,
-    ) {
+    fn rmsnorm_bwd(&self, dy: &Buf<Self>, x: &Buf<Self>, w: &Buf<Self>, rstd: &Buf<Self>, dx: &Buf<Self>, dw: &Buf<Self>, rows: usize, d: usize) {
         assert!(dy.dtype == DType::F32 && dx.dtype == DType::F32 && dw.dtype == DType::F32);
         assert!(dy.len >= rows * d && x.len >= rows * d && dx.len >= rows * d && dw.len >= d);
         self.launch(
             self.k.rmsnorm_bwd_dx,
             (rows as u32, 1, 1),
             THREADS,
-            Args::new()
-                .ptr(Self::addr(dy))
-                .ptr(Self::addr(x))
-                .ptr(Self::addr(w))
-                .ptr(Self::addr(rstd))
-                .ptr(Self::addr(dx))
-                .i64(rows)
-                .i32(d),
+            Args::new().ptr(Self::addr(dy)).ptr(Self::addr(x)).ptr(Self::addr(w)).ptr(Self::addr(rstd)).ptr(Self::addr(dx)).i64(rows).i32(d),
         );
         let parts = rows.div_ceil(REDUCE_CHUNK);
         let partial = self.scratch(parts * d);
@@ -1130,14 +1014,7 @@ impl<R: Runtime> Backend for Gpu<R> {
             self.k.rmsnorm_bwd_dw,
             (d.div_ceil(THREADS as usize) as u32, parts as u32, 1),
             THREADS,
-            Args::new()
-                .ptr(Self::addr(dy))
-                .ptr(Self::addr(x))
-                .ptr(Self::addr(rstd))
-                .ptr(Self::addr(&partial))
-                .i64(rows)
-                .i32(d)
-                .i32(REDUCE_CHUNK),
+            Args::new().ptr(Self::addr(dy)).ptr(Self::addr(x)).ptr(Self::addr(rstd)).ptr(Self::addr(&partial)).i64(rows).i32(d).i32(REDUCE_CHUNK),
         );
         self.launch(
             self.k.reduce_rows_add,
@@ -1147,17 +1024,7 @@ impl<R: Runtime> Backend for Gpu<R> {
         );
     }
 
-    fn rope(
-        &self,
-        x: &Buf<Self>,
-        rows: usize,
-        row_stride: usize,
-        heads: usize,
-        head_dim: usize,
-        pos_mod: usize,
-        theta: f32,
-        inverse: bool,
-    ) {
+    fn rope(&self, x: &Buf<Self>, rows: usize, row_stride: usize, heads: usize, head_dim: usize, pos_mod: usize, theta: f32, inverse: bool) {
         assert!(head_dim.is_multiple_of(2) && heads * head_dim <= row_stride && x.len >= rows * row_stride);
         assert!(pos_mod > 0, "rope: pos_mod must be positive");
         let table = self.rope_table(pos_mod, head_dim, theta);
@@ -1165,30 +1032,11 @@ impl<R: Runtime> Backend for Gpu<R> {
             self.k.rope,
             (rows as u32, 1, 1),
             THREADS,
-            Args::new()
-                .ptr(Self::addr(x))
-                .ptr(Self::addr(&table))
-                .i64(rows)
-                .i64(row_stride)
-                .i32(heads)
-                .i32(head_dim)
-                .i32(pos_mod)
-                .i32(inverse as usize),
+            Args::new().ptr(Self::addr(x)).ptr(Self::addr(&table)).i64(rows).i64(row_stride).i32(heads).i32(head_dim).i32(pos_mod).i32(inverse as usize),
         );
     }
 
-    fn rows_heads(
-        &self,
-        rows: &Buf<Self>,
-        col: usize,
-        row_stride: usize,
-        heads: &Buf<Self>,
-        b: usize,
-        s: usize,
-        h: usize,
-        hd: usize,
-        dir: Permute,
-    ) {
+    fn rows_heads(&self, rows: &Buf<Self>, col: usize, row_stride: usize, heads: &Buf<Self>, b: usize, s: usize, h: usize, hd: usize, dir: Permute) {
         assert!(rows.len >= b * s * row_stride && heads.len >= b * s * h * hd && col + h * hd <= row_stride);
         self.launch(
             self.k.rows_heads,
@@ -1207,18 +1055,7 @@ impl<R: Runtime> Backend for Gpu<R> {
         );
     }
 
-    fn attention(
-        &self,
-        q: &Buf<Self>,
-        k: &Buf<Self>,
-        v: &Buf<Self>,
-        o: &Buf<Self>,
-        lse: &Buf<Self>,
-        heads: usize,
-        s: usize,
-        hd: usize,
-        scale: f32,
-    ) {
+    fn attention(&self, q: &Buf<Self>, k: &Buf<Self>, v: &Buf<Self>, o: &Buf<Self>, lse: &Buf<Self>, heads: usize, s: usize, hd: usize, scale: f32) {
         let n = heads * s * hd;
         assert!(q.len >= n && k.len >= n && v.len >= n && o.len >= n && lse.len >= heads * s);
         assert!(lse.dtype == DType::F32 && [q, k, v, o].iter().all(|b| b.dtype == DType::BF16));
@@ -1265,92 +1102,39 @@ impl<R: Runtime> Backend for Gpu<R> {
         );
     }
 
-    fn local_attn_bwd(
-        &self,
-        qkv: &Buf<Self>,
-        dout: &Buf<Self>,
-        dqkv: &Buf<Self>,
-        n: usize,
-        p: usize,
-        h: usize,
-        hd: usize,
-        scale: f32,
-    ) {
+    fn local_attn_bwd(&self, qkv: &Buf<Self>, dout: &Buf<Self>, dqkv: &Buf<Self>, n: usize, p: usize, h: usize, hd: usize, scale: f32) {
         Self::check_local_attn(n, p, hd);
         assert!(qkv.len >= n * 3 * h * hd && dout.len >= n * h * hd && dqkv.len >= n * 3 * h * hd);
         self.launch(
             self.k.local_attn_bwd[p - 1],
             (Self::local_attn_blocks(n, p, h), 1, 1),
             LOCAL_ATTN_GROUPS * 32,
-            Args::new()
-                .ptr(Self::addr(qkv))
-                .ptr(Self::addr(dout))
-                .ptr(Self::addr(dqkv))
-                .i64(n)
-                .i32(h)
-                .i32(hd)
-                .f32(scale),
+            Args::new().ptr(Self::addr(qkv)).ptr(Self::addr(dout)).ptr(Self::addr(dqkv)).i64(n).i32(h).i32(hd).f32(scale),
         );
     }
 
     fn swiglu(&self, hx: &Buf<Self>, a: &Buf<Self>, m: usize, f: usize) {
         assert!(hx.len >= m * 2 * f && a.len >= m * f);
-        self.launch(
-            self.k.swiglu,
-            (blocks(m * f), 1, 1),
-            THREADS,
-            Args::new().ptr(Self::addr(hx)).ptr(Self::addr(a)).i64(m).i32(f),
-        );
+        self.launch(self.k.swiglu, (blocks(m * f), 1, 1), THREADS, Args::new().ptr(Self::addr(hx)).ptr(Self::addr(a)).i64(m).i32(f));
     }
 
     fn swiglu_bwd(&self, hx: &Buf<Self>, da: &Buf<Self>, dh: &Buf<Self>, m: usize, f: usize) {
         assert!(hx.len >= m * 2 * f && da.len >= m * f && dh.len >= m * 2 * f);
-        self.launch(
-            self.k.swiglu_bwd,
-            (blocks(m * f), 1, 1),
-            THREADS,
-            Args::new().ptr(Self::addr(hx)).ptr(Self::addr(da)).ptr(Self::addr(dh)).i64(m).i32(f),
-        );
+        self.launch(self.k.swiglu_bwd, (blocks(m * f), 1, 1), THREADS, Args::new().ptr(Self::addr(hx)).ptr(Self::addr(da)).ptr(Self::addr(dh)).i64(m).i32(f));
     }
 
-    fn cross_entropy(
-        &self,
-        logits: &Buf<Self>,
-        targets: &Buf<Self>,
-        weight: &Buf<Self>,
-        loss: &Buf<Self>,
-        dlogits: &Buf<Self>,
-        n: usize,
-        v: usize,
-    ) {
+    fn cross_entropy(&self, logits: &Buf<Self>, targets: &Buf<Self>, weight: &Buf<Self>, loss: &Buf<Self>, dlogits: &Buf<Self>, n: usize, v: usize) {
         assert!(logits.dtype == DType::F32 && logits.len >= n * v && dlogits.len >= n * v);
         assert!(targets.len >= n && weight.len >= n && loss.len >= n);
         self.launch(
             self.k.cross_entropy,
             (n as u32, 1, 1),
             THREADS,
-            Args::new()
-                .ptr(Self::addr(logits))
-                .ptr(Self::addr(targets))
-                .ptr(Self::addr(weight))
-                .ptr(Self::addr(loss))
-                .ptr(Self::addr(dlogits))
-                .i64(n)
-                .i32(v),
+            Args::new().ptr(Self::addr(logits)).ptr(Self::addr(targets)).ptr(Self::addr(weight)).ptr(Self::addr(loss)).ptr(Self::addr(dlogits)).i64(n).i32(v),
         );
     }
 
-    fn router(
-        &self,
-        logits: &Buf<Self>,
-        bias: &Buf<Self>,
-        scores: &Buf<Self>,
-        idx: &Buf<Self>,
-        gate: &Buf<Self>,
-        t: usize,
-        e: usize,
-        k: usize,
-    ) {
+    fn router(&self, logits: &Buf<Self>, bias: &Buf<Self>, scores: &Buf<Self>, idx: &Buf<Self>, gate: &Buf<Self>, t: usize, e: usize, k: usize) {
         assert!(e <= 256 && k <= e, "router: at most 256 experts");
         assert!(t <= (1 << 16) * THREADS as usize, "router: too many tokens for one call");
         assert!(logits.len >= t * e && scores.len >= t * e && idx.len >= t * k && gate.len >= t * k && bias.len >= e);
@@ -1358,15 +1142,7 @@ impl<R: Runtime> Backend for Gpu<R> {
             self.k.router,
             (blocks(t), 1, 1),
             THREADS,
-            Args::new()
-                .ptr(Self::addr(logits))
-                .ptr(Self::addr(bias))
-                .ptr(Self::addr(scores))
-                .ptr(Self::addr(idx))
-                .ptr(Self::addr(gate))
-                .i64(t)
-                .i32(e)
-                .i32(k),
+            Args::new().ptr(Self::addr(logits)).ptr(Self::addr(bias)).ptr(Self::addr(scores)).ptr(Self::addr(idx)).ptr(Self::addr(gate)).i64(t).i32(e).i32(k),
         );
     }
 
@@ -1385,8 +1161,7 @@ impl<R: Runtime> Backend for Gpu<R> {
         assert!(dlogits.dtype == DType::BF16 && dlogits.len >= t * e);
         assert!(t <= (1 << 16) * THREADS as usize, "router_bwd: too many tokens for one call");
         assert!(aux.is_none_or(|a| a.dtype == DType::F32 && a.len >= e));
-        let args =
-            Args::new().ptr(Self::addr(dgate)).ptr(Self::addr(gate)).ptr(Self::addr(scores)).ptr(Self::addr(idx));
+        let args = Args::new().ptr(Self::addr(dgate)).ptr(Self::addr(gate)).ptr(Self::addr(scores)).ptr(Self::addr(idx));
         let args = match aux {
             Some(a) => args.ptr(Self::addr(a)),
             None => args.null(),
@@ -1396,24 +1171,10 @@ impl<R: Runtime> Backend for Gpu<R> {
 
     fn gather(&self, src: &Buf<Self>, rows: &Buf<Self>, dst: &Buf<Self>, m: usize, d: usize) {
         assert!(rows.len >= m && dst.len >= m * d && src.dtype == DType::BF16 && dst.dtype == DType::BF16);
-        self.launch(
-            self.k.gather,
-            (m as u32, 1, 1),
-            THREADS,
-            Args::new().ptr(Self::addr(src)).ptr(Self::addr(rows)).ptr(Self::addr(dst)).i64(m).i32(d),
-        );
+        self.launch(self.k.gather, (m as u32, 1, 1), THREADS, Args::new().ptr(Self::addr(src)).ptr(Self::addr(rows)).ptr(Self::addr(dst)).i64(m).i32(d));
     }
 
-    fn combine(
-        &self,
-        y: &Buf<Self>,
-        pos: &Buf<Self>,
-        w: Option<&Buf<Self>>,
-        out: &Buf<Self>,
-        tokens: usize,
-        k: usize,
-        d: usize,
-    ) {
+    fn combine(&self, y: &Buf<Self>, pos: &Buf<Self>, w: Option<&Buf<Self>>, out: &Buf<Self>, tokens: usize, k: usize, d: usize) {
         assert_eq!(y.dtype, out.dtype, "combine: y and out must have the same type");
         assert!(pos.len >= tokens * k && out.len >= tokens * d);
         let f = match out.dtype {
@@ -1429,18 +1190,7 @@ impl<R: Runtime> Backend for Gpu<R> {
         self.launch(f, (tokens as u32, 1, 1), THREADS, args.ptr(Self::addr(out)).i64(tokens).i32(k).i32(d));
     }
 
-    fn combine_bwd(
-        &self,
-        dout: &Buf<Self>,
-        y: &Buf<Self>,
-        pos: &Buf<Self>,
-        w: &Buf<Self>,
-        dy: &Buf<Self>,
-        dw: &Buf<Self>,
-        tokens: usize,
-        k: usize,
-        d: usize,
-    ) {
+    fn combine_bwd(&self, dout: &Buf<Self>, y: &Buf<Self>, pos: &Buf<Self>, w: &Buf<Self>, dy: &Buf<Self>, dw: &Buf<Self>, tokens: usize, k: usize, d: usize) {
         assert!(dout.dtype == DType::F32 && y.dtype == DType::BF16 && dy.dtype == DType::BF16);
         assert!(dout.len >= tokens * d && dw.len >= tokens * k);
         self.launch(

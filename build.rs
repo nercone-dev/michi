@@ -44,10 +44,8 @@ fn hip(out: &Path) {
 fn cuda(out: &Path) {
     let arch = env::var("MICHI_CUDA_ARCH").unwrap_or_else(|_| "80".to_string());
     let nvcc = env::var("NVCC").unwrap_or_else(|_| "nvcc".to_string());
-    let mut archs: Vec<u32> = arch
-        .split(',')
-        .map(|a| a.trim().parse().unwrap_or_else(|_| panic!("MICHI_CUDA_ARCH: invalid compute capability {:?}", a)))
-        .collect();
+    let mut archs: Vec<u32> =
+        arch.split(',').map(|a| a.trim().parse().unwrap_or_else(|_| panic!("MICHI_CUDA_ARCH: invalid compute capability {:?}", a))).collect();
     archs.sort();
     archs.dedup();
     let mut cmd = Command::new(&nvcc);

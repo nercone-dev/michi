@@ -216,15 +216,7 @@ mod tests {
     #[test]
     fn base64_vectors() {
         // RFC 4648 section 10
-        for (enc, dec) in [
-            ("", ""),
-            ("Zg==", "f"),
-            ("Zm8=", "fo"),
-            ("Zm9v", "foo"),
-            ("Zm9vYg==", "foob"),
-            ("Zm9vYmE=", "fooba"),
-            ("Zm9vYmFy", "foobar"),
-        ] {
+        for (enc, dec) in [("", ""), ("Zg==", "f"), ("Zm8=", "fo"), ("Zm9v", "foo"), ("Zm9vYg==", "foob"), ("Zm9vYmE=", "fooba"), ("Zm9vYmFy", "foobar")] {
             assert_eq!(Base64::decode(enc).unwrap(), dec.as_bytes());
             assert_eq!(Base64::encode(dec.as_bytes()), enc);
         }

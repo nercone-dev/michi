@@ -35,30 +35,12 @@ fn stack(dim: usize, layers: usize, heads: usize, hidden: usize, moe: Option<(us
         layers,
         heads,
         hidden,
-        moe: moe.map(|(experts, shared_hidden)| MoeConfig {
-            experts,
-            top_k: 2,
-            shared_hidden,
-            first_dense: 1,
-            bias_rate: 1e-3,
-            aux_loss: 1e-2,
-            row_align: 4,
-        }),
+        moe: moe.map(|(experts, shared_hidden)| MoeConfig { experts, top_k: 2, shared_hidden, first_dense: 1, bias_rate: 1e-3, aux_loss: 1e-2, row_align: 4 }),
     }
 }
 
 fn config(name: &str, embed: usize, eps: f32, global: StackConfig, local: StackConfig) -> Config {
-    Config {
-        name: name.into(),
-        patch: 3,
-        global_embed: embed,
-        context: 8,
-        rope_theta: 10000.0,
-        norm_eps: eps,
-        init_std: 0.02,
-        global,
-        local,
-    }
+    Config { name: name.into(), patch: 3, global_embed: embed, context: 8, rope_theta: 10000.0, norm_eps: eps, init_std: 0.02, global, local }
 }
 
 /// A small model, and two larger ones it grows into in sequence (wider,
@@ -90,9 +72,7 @@ fn trained_like(cfg: &Config, rng: &mut Rng) -> (Vec<f32>, Vec<(String, Vec<f32>
         }
     }
     let e = cfg.global.moe.as_ref().unwrap().experts;
-    let state = (0..layout.moe_layers)
-        .map(|i| (layout.bias_name(i), (0..e).map(|_| (rng.next_f64() as f32 - 0.5) * 0.2).collect()))
-        .collect();
+    let state = (0..layout.moe_layers).map(|i| (layout.bias_name(i), (0..e).map(|_| (rng.next_f64() as f32 - 0.5) * 0.2).collect())).collect();
     (w, state)
 }
 

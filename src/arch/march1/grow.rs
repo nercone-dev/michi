@@ -114,14 +114,7 @@ impl Growth {
             Ok(m) => m,
             Err(m) => return err(format!("local: {}", m)),
         };
-        Ok(Growth {
-            from: from.clone(),
-            to: to.clone(),
-            src: Layout::new(from),
-            dst: Layout::new(to),
-            global_layers,
-            local_layers,
-        })
+        Ok(Growth { from: from.clone(), to: to.clone(), src: Layout::new(from), dst: Layout::new(to), global_layers, local_layers })
     }
 
     fn check_stack(a: &StackConfig, b: &StackConfig) -> Result<(), String> {
@@ -184,12 +177,7 @@ impl Growth {
         // Global input: embeddings read by `global.in_proj`, whose columns
         // for new embedding components are zero.
         w.matrix(self.src.global_embed, self.dst.global_embed, &same(rows), &Axis::prefix(ge0, ge1, Fill::Random));
-        w.matrix(
-            self.src.global_in,
-            self.dst.global_in,
-            &Axis::prefix(gd0, gd1, Fill::Zero),
-            &Axis::blocks(p, ge0, ge1, Fill::Zero),
-        );
+        w.matrix(self.src.global_in, self.dst.global_in, &Axis::prefix(gd0, gd1, Fill::Zero), &Axis::blocks(p, ge0, ge1, Fill::Zero));
         // Media payloads write into the embedding components too.
         for (s, d) in [(self.src.visual_in, self.dst.visual_in), (self.src.audio_in, self.dst.audio_in)] {
             let k = self.dst.entry(d).shape[1];
@@ -200,12 +188,7 @@ impl Growth {
         // Local input: the projection of the global output writes into the
         // local stream (new rows zero) and reads the global output (new
         // columns random); token embeddings write into the local stream.
-        w.matrix(
-            self.src.local_in,
-            self.dst.local_in,
-            &Axis::blocks(p, ld0, ld1, Fill::Zero),
-            &Axis::prefix(gd0, gd1, Fill::Random),
-        );
+        w.matrix(self.src.local_in, self.dst.local_in, &Axis::blocks(p, ld0, ld1, Fill::Zero), &Axis::prefix(gd0, gd1, Fill::Random));
         w.matrix(self.src.local_embed, self.dst.local_embed, &same(rows), &Axis::prefix(ld0, ld1, Fill::Zero));
         w.stack(&self.src.local_blocks, &self.dst.local_blocks, &f.local, &t.local, &self.local_layers);
         w.norm(self.src.local_norm, self.dst.local_norm, ld0, ld1);
@@ -222,9 +205,7 @@ impl Growth {
         let mut out = Vec::new();
         for (l, s) in self.global_layers.iter().enumerate() {
             let FfnParams::Moe { moe_index, .. } = self.dst.global_blocks[l].ffn else { continue };
-            let FfnParams::Moe { moe_index: src_index, .. } = self.src.global_blocks[s.layer].ffn else {
-                unreachable!("layer map pairs MoE layers")
-            };
+            let FfnParams::Moe { moe_index: src_index, .. } = self.src.global_blocks[s.layer].ffn else { unreachable!("layer map pairs MoE layers") };
             let name = self.src.bias_name(src_index);
             let (_, old) = src.iter().find(|(n, _)| *n == name).ok_or_else(|| format!("missing state {}", name))?;
             if old.len() != a.experts {
@@ -306,14 +287,7 @@ impl Writer<'_> {
         self.out[e.offset..e.offset + e.numel()].fill(0.0);
     }
 
-    fn stack(
-        &mut self,
-        src: &[BlockParams],
-        dst: &[BlockParams],
-        a: &StackConfig,
-        b: &StackConfig,
-        map: &[LayerSource],
-    ) {
+    fn stack(&mut self, src: &[BlockParams], dst: &[BlockParams], a: &StackConfig, b: &StackConfig, map: &[LayerSource]) {
         for (blk, s) in dst.iter().zip(map) {
             self.layer(&src[s.layer], blk, a, b, s.layer, s.copy);
         }
@@ -330,10 +304,7 @@ impl Writer<'_> {
             (FfnParams::Dense { w13: sw13, w2: sw2, hidden: h0 }, FfnParams::Dense { w13, w2, hidden: h1 }) => {
                 self.dense(*sw13, *sw2, *w13, *w2, (*h0, *h1), (d0, d1));
             }
-            (
-                FfnParams::Moe { router: sr, w13: sw13, w2: sw2, shared: ss, .. },
-                FfnParams::Moe { router, w13, w2, shared, .. },
-            ) => {
+            (FfnParams::Moe { router: sr, w13: sw13, w2: sw2, shared: ss, .. }, FfnParams::Moe { router, w13, w2, shared, .. }) => {
                 let (ma, mb) = (a.moe.as_ref().unwrap(), b.moe.as_ref().unwrap());
                 let (h0, h1) = (a.hidden, b.hidden);
                 self.matrix(*sr, *router, &Axis::prefix(ma.experts, mb.experts, Fill::Random), &residual_in());
@@ -347,10 +318,7 @@ impl Writer<'_> {
                     self.block(*sw2, s2, *w2, d2, &rows, &cols, part);
                 }
                 if let (Some(ss), Some(sh)) = (ss, shared)
-                    && let (
-                        FfnParams::Dense { w13: sw13, w2: sw2, hidden: h0 },
-                        FfnParams::Dense { w13, w2, hidden: h1 },
-                    ) = (&**ss, &**sh)
+                    && let (FfnParams::Dense { w13: sw13, w2: sw2, hidden: h0 }, FfnParams::Dense { w13, w2, hidden: h1 }) = (&**ss, &**sh)
                 {
                     self.dense(*sw13, *sw2, *w13, *w2, (*h0, *h1), (d0, d1));
                 }

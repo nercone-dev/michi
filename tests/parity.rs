@@ -174,8 +174,7 @@ fn tuned_gemm_is_correct_and_repeatable() {
     let again = Gpu::new(0);
     again.tune_gemm(&path).unwrap();
     for (&(ta, tb, m, n, k, beta), (a, b, c0, out)) in shapes.iter().zip(&outputs) {
-        let (a2, b2, c2) =
-            (again.alloc(DType::BF16, m * k), again.alloc(DType::BF16, k * n), again.alloc(DType::F32, m * n));
+        let (a2, b2, c2) = (again.alloc(DType::BF16, m * k), again.alloc(DType::BF16, k * n), again.alloc(DType::F32, m * n));
         let mut v = vec![0.0f32; m * k];
         p.gpu.read_f32(&a.h, &mut v);
         again.write(&a2, Host::F32(&v));
@@ -363,10 +362,8 @@ fn attention_cases(p: &mut Pair) {
         let dout = p.rand(DType::BF16, n, 1.0);
         let delta = p.zeros(DType::F32, heads * s);
         let (dq, dk, dv) = (p.zeros(DType::BF16, n), p.zeros(DType::BF16, n), p.zeros(DType::BF16, n));
-        p.cpu
-            .attention_bwd(&q.c, &k.c, &v.c, &o.c, &dout.c, &lse.c, &delta.c, &dq.c, &dk.c, &dv.c, heads, s, hd, scale);
-        p.gpu
-            .attention_bwd(&q.h, &k.h, &v.h, &o.h, &dout.h, &lse.h, &delta.h, &dq.h, &dk.h, &dv.h, heads, s, hd, scale);
+        p.cpu.attention_bwd(&q.c, &k.c, &v.c, &o.c, &dout.c, &lse.c, &delta.c, &dq.c, &dk.c, &dv.c, heads, s, hd, scale);
+        p.gpu.attention_bwd(&q.h, &k.h, &v.h, &o.h, &dout.h, &lse.h, &delta.h, &dq.h, &dk.h, &dv.h, heads, s, hd, scale);
         p.assert_close(&format!("attention dv ({})", what), &dv, 3e-2, 3e-2);
         p.assert_close(&format!("attention dk ({})", what), &dk, 3e-2, 3e-2);
         p.assert_close(&format!("attention dq ({})", what), &dq, 3e-2, 3e-2);
@@ -454,8 +451,7 @@ fn normalize_rows() {
     let mut p = Pair::new();
     for (batch, rows, cols) in [(3, 8, 600), (2, 600, 8), (1, 1, 1), (4, 37, 1000)] {
         let o = p.zeros(DType::BF16, batch * rows * cols);
-        let vals: Vec<f32> =
-            (0..batch * rows * cols).map(|i| p.rng.normal() as f32 * (1.0 + (i / cols % 7) as f32)).collect();
+        let vals: Vec<f32> = (0..batch * rows * cols).map(|i| p.rng.normal() as f32 * (1.0 + (i / cols % 7) as f32)).collect();
         p.set(&o, &vals);
         let v = p.rand(DType::F32, batch * rows, 1e-3);
         let abs: Vec<f32> = {
@@ -484,9 +480,7 @@ fn normalize_rows() {
 fn newton_schulz() {
     let mut p = Pair::new();
     let ns = NewtonSchulz::new(&MuonConfig::default());
-    for (batch, r, c) in
-        [(3, 128, 128), (2, 192, 64), (2, 96, 160), (1, 8, 768), (2, 256, 512), (1, 512, 96), (1, 37, 53)]
-    {
+    for (batch, r, c) in [(3, 128, 128), (2, 192, 64), (2, 96, 160), (1, 8, 768), (2, 256, 512), (1, 512, 96), (1, 37, 53)] {
         let n = batch * r * c;
         let g = p.rand(DType::F32, n, 1.0);
         let x = p.zeros(DType::BF16, n);
@@ -647,10 +641,8 @@ fn embedding_model_forward_backward() {
     let cfg = Config::preset("tiny").unwrap();
     let p = cfg.patch;
     let mut rng = Rng::new(4);
-    let seqs: Vec<Vec<u16>> = [1, p, 2 * p + 1, (cfg.context - 1) * p]
-        .iter()
-        .map(|&n| (0..n).map(|_| rng.below(vocab().size() as u64) as u16).collect())
-        .collect();
+    let seqs: Vec<Vec<u16>> =
+        [1, p, 2 * p + 1, (cfg.context - 1) * p].iter().map(|&n| (0..n).map(|_| rng.below(vocab().size() as u64) as u16).collect()).collect();
     let len = cfg.context * p;
     for pooling in [Pooling::Last, Pooling::Mean] {
         let mut mc = Model::new(&cpu, &cfg, seqs.len(), cfg.context, &Passes::train(), Output::Embedding);
@@ -689,15 +681,7 @@ fn embedding_model_forward_backward() {
                 continue;
             }
             let cos = dot / (nc * nh).max(1e-30);
-            assert!(
-                cos > 0.99 && (nc / nh - 1.0).abs() < 0.05,
-                "{:?} {}: cosine {} norms cpu {} gpu {}",
-                pooling,
-                e.name,
-                cos,
-                nc,
-                nh
-            );
+            assert!(cos > 0.99 && (nc / nh - 1.0).abs() < 0.05, "{:?} {}: cosine {} norms cpu {} gpu {}", pooling, e.name, cos, nc, nh);
         }
         assert!(gg[start..].iter().all(|&x| x == 0.0), "the local stack received a gradient");
     }

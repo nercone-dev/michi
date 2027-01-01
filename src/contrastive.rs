@@ -242,13 +242,7 @@ mod tests {
                 e[i] -= 2.0 * h;
                 let down = reference(&e, d, &gs, t, symmetric);
                 let fd = (up - down) / (2.0 * h as f64);
-                assert!(
-                    (fd - r.grad[i] as f64).abs() < 1e-4 + 1e-3 * fd.abs(),
-                    "element {}: {} vs {}",
-                    i,
-                    r.grad[i],
-                    fd
-                );
+                assert!((fd - r.grad[i] as f64).abs() < 1e-4 + 1e-3 * fd.abs(), "element {}: {} vs {}", i, r.grad[i], fd);
             }
         }
     }

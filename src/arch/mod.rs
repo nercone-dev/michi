@@ -155,13 +155,7 @@ impl ModelConfig {
     /// Weights and non-trained state of a model of configuration `to` grown
     /// from a trained model of this configuration, computing the same
     /// function (see [`march1::grow`]). Random parts are drawn from `seed`.
-    pub fn grow(
-        &self,
-        to: &ModelConfig,
-        weights: &[f32],
-        state: &[(String, Vec<f32>)],
-        seed: u64,
-    ) -> Result<(Vec<f32>, Vec<(String, Vec<f32>)>), String> {
+    pub fn grow(&self, to: &ModelConfig, weights: &[f32], state: &[(String, Vec<f32>)], seed: u64) -> Result<(Vec<f32>, Vec<(String, Vec<f32>)>), String> {
         match (self, to) {
             (ModelConfig::MArch1(a), ModelConfig::MArch1(b)) => {
                 let g = march1::grow::Growth::new(a, b)?;
@@ -203,13 +197,7 @@ impl ModelConfig {
     pub fn check_seq_len(&self, len: usize) -> Result<(), String> {
         let m = self.seq_multiple();
         if len == 0 || !len.is_multiple_of(m) || len > self.context_len() {
-            return Err(format!(
-                "sequence length {} must be a positive multiple of {} and at most {} (model {})",
-                len,
-                m,
-                self.context_len(),
-                self.name()
-            ));
+            return Err(format!("sequence length {} must be a positive multiple of {} and at most {} (model {})", len, m, self.context_len(), self.name()));
         }
         Ok(())
     }
@@ -263,12 +251,7 @@ impl ModelConfig {
         let known = self.activation_parts();
         for s in store {
             if !known.contains(&s.as_str()) {
-                return Err(format!(
-                    "model {} has no part {:?} to store activations of (parts: {:?})",
-                    self.name(),
-                    s,
-                    known
-                ));
+                return Err(format!("model {} has no part {:?} to store activations of (parts: {:?})", self.name(), s, known));
             }
         }
         Ok(())
@@ -334,20 +317,14 @@ impl ModelSpec {
 
     fn preset(name: &str) -> Result<ModelConfig, String> {
         if let Some((arch, preset)) = name.split_once('/') {
-            let a = Arch::parse(arch)
-                .ok_or_else(|| format!("unknown architecture {:?} (known: {})", arch, Arch::names()))?;
-            return a
-                .preset(preset)
-                .ok_or_else(|| format!("{} has no preset {:?} (known: {})", a.name(), preset, a.presets().join(", ")));
+            let a = Arch::parse(arch).ok_or_else(|| format!("unknown architecture {:?} (known: {})", arch, Arch::names()))?;
+            return a.preset(preset).ok_or_else(|| format!("{} has no preset {:?} (known: {})", a.name(), preset, a.presets().join(", ")));
         }
         let found: Vec<ModelConfig> = Arch::ALL.iter().filter_map(|a| a.preset(name)).collect();
         match found.len() {
             1 => Ok(found.into_iter().next().unwrap()),
             0 => {
-                let all: Vec<String> = Arch::ALL
-                    .iter()
-                    .flat_map(|a| a.presets().iter().map(move |p| format!("{}/{}", a.name(), p)))
-                    .collect();
+                let all: Vec<String> = Arch::ALL.iter().flat_map(|a| a.presets().iter().map(move |p| format!("{}/{}", a.name(), p))).collect();
                 Err(format!("unknown model preset {:?} (known: {})", name, all.join(", ")))
             }
             _ => Err(format!("preset {:?} exists in several architectures; write <arch>/{}", name, name)),

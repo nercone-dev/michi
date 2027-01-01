@@ -161,18 +161,8 @@ impl<B: Backend> Model<B> {
         let i = |len: usize| be.alloc(DType::I32, len);
         let weights = bf(layout.arena.total);
         let grads = f(if train { layout.arena.total } else { 0 });
-        let global = Stack::new(
-            be,
-            g,
-            AttnKind::Global,
-            cfg.norm_eps,
-            cfg.rope_theta,
-            max_batch,
-            max_patches,
-            layout.moe_layers,
-            train,
-            passes.stores("global"),
-        );
+        let global =
+            Stack::new(be, g, AttnKind::Global, cfg.norm_eps, cfg.rope_theta, max_batch, max_patches, layout.moe_layers, train, passes.stores("global"));
         // The local stack attends only inside a patch, so it (and the head)
         // can run on any whole patches at a time. A recomputing local stack
         // runs in chunks of about LOCAL_CHUNK_TOKENS tokens and its workspace
@@ -375,8 +365,7 @@ impl<B: Backend> Model<B> {
         assert_eq!(media, batch.media.len(), "a media token without a payload");
         let used = |m: &&crate::data::media::MediaItem| m.index % seq + p < seq;
         let audio = Tokens::media(Media::Audio).id();
-        let (visual, aud): (Vec<_>, Vec<_>) =
-            batch.media.iter().filter(used).partition(|m| batch.tokens[m.index] != audio);
+        let (visual, aud): (Vec<_>, Vec<_>) = batch.media.iter().filter(used).partition(|m| batch.tokens[m.index] != audio);
         // Row counts are padded with zero payloads (and gradient rows that
         // gather nothing), which bounds the number of distinct matrix shapes.
         let pad = |c: usize| c.div_ceil(Self::MEDIA_ROW_ALIGN) * Self::MEDIA_ROW_ALIGN;
@@ -390,11 +379,7 @@ impl<B: Backend> Model<B> {
         let mut vals = vec![0.0f32; pv * kv + pa * ka];
         let mut pos = vec![r as i32; n];
         let mut rows = vec![-1i32; r];
-        let slots = visual
-            .iter()
-            .enumerate()
-            .map(|(k, m)| (k, k * kv, m))
-            .chain(aud.iter().enumerate().map(|(k, m)| (pv + k, pv * kv + k * ka, m)));
+        let slots = visual.iter().enumerate().map(|(k, m)| (k, k * kv, m)).chain(aud.iter().enumerate().map(|(k, m)| (pv + k, pv * kv + k * ka, m)));
         for (k, at, m) in slots {
             for (v, &q) in vals[at..at + m.values.len()].iter_mut().zip(&m.values) {
                 *v = q as f32 / 127.5 - 1.0;
@@ -481,9 +466,7 @@ impl<B: Backend> Model<B> {
         assert!(i < self.max_patches, "{} tokens do not fit the context of {} patches", tokens.len(), self.max_patches);
         let prefix = &tokens[..i * p];
         let before = &media[..media.partition_point(|m| m.index < i * p)];
-        let fresh = self.decode.as_ref().is_some_and(|d| {
-            d.patch == i && d.prefix == prefix && d.media == before && d.version == self.version.get()
-        });
+        let fresh = self.decode.as_ref().is_some_and(|d| d.patch == i && d.prefix == prefix && d.media == before && d.version == self.version.get());
         if !fresh {
             let before = before.to_vec();
             let s = (i + 1).div_ceil(Self::DECODE_ROUND).saturating_mul(Self::DECODE_ROUND).min(self.max_patches);
@@ -495,14 +478,12 @@ impl<B: Backend> Model<B> {
             if i > 0 {
                 be.copy(&self.h.slice(i * gd, gd), &self.h.slice(0, gd));
             }
-            self.decode =
-                Some(Decoded { patch: i, prefix: prefix.to_vec(), media: before, version: self.version.get() });
+            self.decode = Some(Decoded { patch: i, prefix: prefix.to_vec(), media: before, version: self.version.get() });
         }
         // The local stack over patch `i`: token `k` reads token `k - 1`;
         // positions after `j` do not influence position `j`.
         let pad = Config::pad();
-        let ids: Vec<i32> =
-            (0..p).map(|k| if k == 0 { pad } else { tokens.get(i * p + k - 1).map_or(0, |&t| t as i32) }).collect();
+        let ids: Vec<i32> = (0..p).map(|k| if k == 0 { pad } else { tokens.get(i * p + k - 1).map_or(0, |&t| t as i32) }).collect();
         be.write(&self.ids_l.slice(0, p), Host::I32(&ids));
         let (weights, grads) = (self.weights.clone(), self.grads.clone());
         let lay = self.layout.clone();
@@ -883,8 +864,7 @@ impl<B: Backend> LanguageModel<B> for Model<B> {
         let mut biases = Vec::with_capacity(self.layout.moe_layers);
         for i in 0..self.layout.moe_layers {
             let name = self.layout.bias_name(i);
-            let (_, b) =
-                state.iter().find(|(n, _)| *n == name).ok_or_else(|| format!("missing state tensor {}", name))?;
+            let (_, b) = state.iter().find(|(n, _)| *n == name).ok_or_else(|| format!("missing state tensor {}", name))?;
             if b.len() != experts {
                 return Err(format!("state tensor {} has {} values, expected {}", name, b.len(), experts));
             }
@@ -904,11 +884,7 @@ impl<B: Backend> LanguageModel<B> for Model<B> {
         }
         // Largest share of the assignments taken by one expert, worst layer
         // (1 / experts when perfectly balanced).
-        let max_share = self
-            .expert_counts
-            .iter()
-            .map(|c| *c.iter().max().unwrap() as f64 / c.iter().sum::<u64>().max(1) as f64)
-            .fold(0.0f64, f64::max);
+        let max_share = self.expert_counts.iter().map(|c| *c.iter().max().unwrap() as f64 / c.iter().sum::<u64>().max(1) as f64).fold(0.0f64, f64::max);
         fields.insert("expert_counts".into(), serde_json::json!(self.expert_counts));
         fields.insert("max_expert_share".into(), serde_json::json!(max_share));
         (format!("max expert share {:.3}", max_share), fields)

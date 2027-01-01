@@ -140,11 +140,7 @@ impl Runtime for HipRuntime {
             let mut rt = HipRuntime { device, stream, module, lt, flash: [(none, none, none); 4], heads_t: none };
             rt.heads_t = rt.function("heads_t");
             rt.flash = [16, 32, 64, 128].map(|hd| {
-                (
-                    rt.function(&format!("flash_fwd_hd{}", hd)),
-                    rt.function(&format!("flash_bwd_dq_hd{}", hd)),
-                    rt.function(&format!("flash_bwd_dkdv_hd{}", hd)),
-                )
+                (rt.function(&format!("flash_fwd_hd{}", hd)), rt.function(&format!("flash_bwd_dq_hd{}", hd)), rt.function(&format!("flash_bwd_dkdv_hd{}", hd)))
             });
             rt
         }
@@ -173,8 +169,7 @@ impl Runtime for HipRuntime {
     }
 
     unsafe fn copy_to_device(&self, dst: DevicePtr, src: *const u8, bytes: usize) {
-        let e =
-            unsafe { hipMemcpyAsync(ptr(dst), src as *const c_void, bytes, HIP_MEMCPY_HOST_TO_DEVICE, self.stream) };
+        let e = unsafe { hipMemcpyAsync(ptr(dst), src as *const c_void, bytes, HIP_MEMCPY_HOST_TO_DEVICE, self.stream) };
         check(e, "hipMemcpyAsync(H2D)");
     }
 
@@ -206,19 +201,7 @@ impl Runtime for HipRuntime {
         let mut params: Vec<*mut c_void> = args.iter_mut().map(|s| s as *mut u64 as *mut c_void).collect();
         unsafe {
             check(
-                hipModuleLaunchKernel(
-                    f,
-                    grid.0,
-                    grid.1,
-                    grid.2,
-                    block,
-                    1,
-                    1,
-                    0,
-                    self.stream,
-                    params.as_mut_ptr(),
-                    std::ptr::null_mut(),
-                ),
+                hipModuleLaunchKernel(f, grid.0, grid.1, grid.2, block, 1, 1, 0, self.stream, params.as_mut_ptr(), std::ptr::null_mut()),
                 "hipModuleLaunchKernel",
             );
         }
@@ -241,31 +224,17 @@ impl Runtime for HipRuntime {
             let op = |t: bool| -> hipblasOperation_t { if t { HIPBLAS_OP_T } else { HIPBLAS_OP_N } };
             let (op_a, op_b) = (op(first.trans), op(second.trans));
             let sz = std::mem::size_of::<hipblasOperation_t>();
-            check_lt(
-                hipblasLtMatmulDescSetAttribute(desc, HIPBLASLT_MATMUL_DESC_TRANSA, &op_a as *const _ as _, sz),
-                "TRANSA",
-            );
-            check_lt(
-                hipblasLtMatmulDescSetAttribute(desc, HIPBLASLT_MATMUL_DESC_TRANSB, &op_b as *const _ as _, sz),
-                "TRANSB",
-            );
+            check_lt(hipblasLtMatmulDescSetAttribute(desc, HIPBLASLT_MATMUL_DESC_TRANSA, &op_a as *const _ as _, sz), "TRANSA");
+            check_lt(hipblasLtMatmulDescSetAttribute(desc, HIPBLASLT_MATMUL_DESC_TRANSB, &op_b as *const _ as _, sz), "TRANSB");
 
             let layout = |dtype: hipDataType, m: &super::gpu::ColumnMajor| {
                 let mut l = std::ptr::null_mut();
-                check_lt(
-                    hipblasLtMatrixLayoutCreate(&mut l, dtype, m.rows as u64, m.cols as u64, m.ld as i64),
-                    "MatrixLayoutCreate",
-                );
+                check_lt(hipblasLtMatrixLayoutCreate(&mut l, dtype, m.rows as u64, m.cols as u64, m.ld as i64), "MatrixLayoutCreate");
                 if k.batch > 1 {
                     let count = k.batch as i32;
                     let stride = m.stride as i64;
                     check_lt(
-                        hipblasLtMatrixLayoutSetAttribute(
-                            l,
-                            HIPBLASLT_MATRIX_LAYOUT_BATCH_COUNT,
-                            &count as *const _ as _,
-                            std::mem::size_of::<i32>(),
-                        ),
+                        hipblasLtMatrixLayoutSetAttribute(l, HIPBLASLT_MATRIX_LAYOUT_BATCH_COUNT, &count as *const _ as _, std::mem::size_of::<i32>()),
                         "BATCH_COUNT",
                     );
                     check_lt(
@@ -288,29 +257,13 @@ impl Runtime for HipRuntime {
             check_lt(hipblasLtMatmulPreferenceCreate(&mut pref), "PreferenceCreate");
             let ws = GEMM_WORKSPACE_BYTES as u64;
             check_lt(
-                hipblasLtMatmulPreferenceSetAttribute(
-                    pref,
-                    HIPBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES,
-                    &ws as *const _ as _,
-                    std::mem::size_of::<u64>(),
-                ),
+                hipblasLtMatmulPreferenceSetAttribute(pref, HIPBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &ws as *const _ as _, std::mem::size_of::<u64>()),
                 "MAX_WORKSPACE_BYTES",
             );
             let max = max.max(1);
             let mut results: Vec<hipblasLtMatmulHeuristicResult_t> = vec![std::mem::zeroed(); max];
             let mut returned = 0;
-            let status = hipblasLtMatmulAlgoGetHeuristic(
-                self.lt,
-                desc,
-                a,
-                b,
-                c,
-                c,
-                pref,
-                max as i32,
-                results.as_mut_ptr(),
-                &mut returned,
-            );
+            let status = hipblasLtMatmulAlgoGetHeuristic(self.lt, desc, a, b, c, c, pref, max as i32, results.as_mut_ptr(), &mut returned);
             hipblasLtMatmulPreferenceDestroy(pref);
             let algos: Vec<(hipblasLtMatmulAlgo_t, usize)> = results[..(returned.max(0) as usize).min(max)]
                 .iter()
@@ -327,17 +280,7 @@ impl Runtime for HipRuntime {
         }
     }
 
-    fn matmul(
-        &self,
-        plan: &HipPlan,
-        alpha: f32,
-        a: DevicePtr,
-        b: DevicePtr,
-        beta: f32,
-        c: DevicePtr,
-        workspace: DevicePtr,
-        workspace_bytes: usize,
-    ) {
+    fn matmul(&self, plan: &HipPlan, alpha: f32, a: DevicePtr, b: DevicePtr, beta: f32, c: DevicePtr, workspace: DevicePtr, workspace_bytes: usize) {
         // The library's first operand is our B (see `GemmShape`).
         unsafe {
             check_lt(
@@ -364,18 +307,7 @@ impl Runtime for HipRuntime {
         }
     }
 
-    fn attention(
-        gpu: &Hip,
-        q: &Buf<Hip>,
-        k: &Buf<Hip>,
-        v: &Buf<Hip>,
-        o: &Buf<Hip>,
-        lse: &Buf<Hip>,
-        heads: usize,
-        s: usize,
-        hd: usize,
-        scale: f32,
-    ) {
+    fn attention(gpu: &Hip, q: &Buf<Hip>, k: &Buf<Hip>, v: &Buf<Hip>, o: &Buf<Hip>, lse: &Buf<Hip>, heads: usize, s: usize, hd: usize, scale: f32) {
         let f = gpu.runtime().flash[Self::flash_index(hd)].0;
         let (_, vt) = gpu.scratch_pair(0, heads * s * hd);
         Self::transpose_heads(gpu, v, &vt, heads, s, hd);
@@ -383,14 +315,7 @@ impl Runtime for HipRuntime {
             f,
             (s.div_ceil(FLASH_ROWS) as u32, heads as u32, 1),
             FLASH_THREADS,
-            Args::new()
-                .ptr(Hip::addr(q))
-                .ptr(Hip::addr(k))
-                .ptr(Hip::addr(&vt))
-                .ptr(Hip::addr(o))
-                .ptr(Hip::addr(lse))
-                .i32(s)
-                .f32(scale),
+            Args::new().ptr(Hip::addr(q)).ptr(Hip::addr(k)).ptr(Hip::addr(&vt)).ptr(Hip::addr(o)).ptr(Hip::addr(lse)).i32(s).f32(scale),
         );
     }
 
@@ -419,32 +344,14 @@ impl Runtime for HipRuntime {
         Self::transpose_heads(gpu, k, &kt, heads, s, hd);
         Self::transpose_heads(gpu, q, &qt, heads, s, hd);
         Self::transpose_heads(gpu, dout, &dot, heads, s, hd);
-        let common = |a: Args| {
-            a.ptr(Hip::addr(q))
-                .ptr(Hip::addr(k))
-                .ptr(Hip::addr(v))
-                .ptr(Hip::addr(dout))
-                .ptr(Hip::addr(lse))
-                .ptr(Hip::addr(delta))
-        };
+        let common = |a: Args| a.ptr(Hip::addr(q)).ptr(Hip::addr(k)).ptr(Hip::addr(v)).ptr(Hip::addr(dout)).ptr(Hip::addr(lse)).ptr(Hip::addr(delta));
         let grid = (s.div_ceil(FLASH_ROWS) as u32, heads as u32, 1);
-        gpu.launch(
-            fdq,
-            grid,
-            FLASH_THREADS,
-            common(Args::new()).ptr(Hip::addr(&kt)).ptr(Hip::addr(dq)).i32(s).f32(scale),
-        );
+        gpu.launch(fdq, grid, FLASH_THREADS, common(Args::new()).ptr(Hip::addr(&kt)).ptr(Hip::addr(dq)).i32(s).f32(scale));
         gpu.launch(
             fdkdv,
             grid,
             FLASH_THREADS,
-            common(Args::new())
-                .ptr(Hip::addr(&qt))
-                .ptr(Hip::addr(&dot))
-                .ptr(Hip::addr(dk))
-                .ptr(Hip::addr(dv))
-                .i32(s)
-                .f32(scale),
+            common(Args::new()).ptr(Hip::addr(&qt)).ptr(Hip::addr(&dot)).ptr(Hip::addr(dk)).ptr(Hip::addr(dv)).i32(s).f32(scale),
         );
     }
 }

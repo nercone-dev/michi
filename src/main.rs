@@ -6,6 +6,7 @@ use michi::arch::{Arch, LanguageModel, ModelConfig, ModelSpec, Output, Passes, P
 use michi::backend::Backend;
 use michi::backend::cpu::Cpu;
 use michi::bench::Bench;
+use michi::chat::{Chat, ReplyEnd};
 use michi::checkpoint::{Checkpoint, DataIdentity, TrainState};
 use michi::config::TrainConfig;
 use michi::contrastive::InfoNce;
@@ -14,7 +15,6 @@ use michi::data::groups::GroupDataset;
 use michi::data::prepare::{GroupPreparer, InputFormat, Preparer, encode_item};
 use michi::embed::EmbedPlan;
 use michi::eval::{Evaluator, Task, TaskEval, TaskResult};
-use michi::chat::{Chat, ReplyEnd};
 use michi::generate::{Generator, Sampling};
 use michi::train::{GroupBatch, GroupLoader, Loader, Trainer, eval_batches};
 
@@ -141,17 +141,13 @@ fn backend_name(args: &Args) -> Result<&'static str, String> {
         (false, b) => b,
     };
     match named {
-        Some(b) => BACKENDS
-            .iter()
-            .copied()
-            .find(|&x| x == b)
-            .ok_or_else(|| format!("backend {:?} is not in this build (available: {})", b, BACKENDS.join(", "))),
+        Some(b) => {
+            BACKENDS.iter().copied().find(|&x| x == b).ok_or_else(|| format!("backend {:?} is not in this build (available: {})", b, BACKENDS.join(", ")))
+        }
         None => match BACKENDS[1..] {
             [gpu] => Ok(gpu),
             [] => Err("this build has no GPU backend; rebuild with --features hip or cuda, or pass --cpu".into()),
-            _ => {
-                Err(format!("this build has several GPU backends; choose one with --backend ({})", BACKENDS.join(", ")))
-            }
+            _ => Err(format!("this build has several GPU backends; choose one with --backend ({})", BACKENDS.join(", "))),
         },
     }
 }
@@ -329,8 +325,7 @@ impl Command for EmbedCmd {
             if line.trim().is_empty() {
                 return Err(format!("{}:{}: empty line", self.input, n + 1));
             }
-            let v: serde_json::Value =
-                serde_json::from_str(line).map_err(|e| format!("{}:{}: {}", self.input, n + 1, e))?;
+            let v: serde_json::Value = serde_json::from_str(line).map_err(|e| format!("{}:{}: {}", self.input, n + 1, e))?;
             let mut s = encode_item(&v, &*enc).map_err(|e| format!("{}:{}: {}", self.input, n + 1, e))?;
             if s.len() > max_tokens {
                 s.truncate(max_tokens);
@@ -341,9 +336,7 @@ impl Command for EmbedCmd {
         let d = model.embedding_dim();
         let emb = EmbedPlan::embed_all(&be, &mut *model, &seqs, pooling);
         let mut out: Box<dyn Write> = match &self.out {
-            Some(p) => {
-                Box::new(std::io::BufWriter::new(std::fs::File::create(p).map_err(|e| format!("{}: {}", p, e))?))
-            }
+            Some(p) => Box::new(std::io::BufWriter::new(std::fs::File::create(p).map_err(|e| format!("{}: {}", p, e))?)),
             None => Box::new(std::io::stdout().lock()),
         };
         for row in emb.chunks(d) {
@@ -380,11 +373,7 @@ impl Command for GenerateCmd {
             let record: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {}", path, e))?;
             let mut chat = Chat::from_record(&record)?;
             let reply = chat.reply(be, &mut *model, &*enc, self.max_new, &self.sampling, |_| {})?;
-            let calls: Vec<serde_json::Value> = reply
-                .tool_calls()
-                .iter()
-                .map(|c| serde_json::json!({"name": c.name, "arguments": c.arguments}))
-                .collect();
+            let calls: Vec<serde_json::Value> = reply.tool_calls().iter().map(|c| serde_json::json!({"name": c.name, "arguments": c.arguments})).collect();
             let finished = reply.end != ReplyEnd::Unfinished;
             println!("{}", serde_json::json!({"turn": reply.turn(), "tool_calls": calls, "finished": finished}));
             return Ok(());
@@ -560,13 +549,7 @@ struct BenchCmd {
 impl Command for BenchCmd {
     fn run<B: Backend + 'static>(&self, device: i32) -> Result<(), String> {
         let be = &B::open(device);
-        println!(
-            "backend {}; shapes of model {} at {} x {} tokens",
-            be.name(),
-            self.model.name(),
-            self.micro_batch,
-            self.seq_len
-        );
+        println!("backend {}; shapes of model {} at {} x {} tokens", be.name(), self.model.name(), self.micro_batch, self.seq_len);
         let shapes = self.model.bench_shapes(self.micro_batch, self.seq_len);
         Bench::gemm_report(be, &shapes.gemm, 20);
         for (heads, s, hd) in shapes.attention {
@@ -592,8 +575,7 @@ fn info(args: &Args) -> Result<(), String> {
     args.only(&["arch", "model", "config"])?;
     let (cfg, train) = match (args.get("arch"), args.get("model"), args.get("config")) {
         (Some(a), None, None) => {
-            let arch =
-                Arch::parse(a).ok_or_else(|| format!("unknown architecture {:?} (known: {})", a, Arch::names()))?;
+            let arch = Arch::parse(a).ok_or_else(|| format!("unknown architecture {:?} (known: {})", a, Arch::names()))?;
             println!("architecture {}: {} tokens", arch.name(), arch.vocab().size());
             print!("{}", arch.vocab());
             println!("presets: {}", arch.presets().join(", "));
@@ -610,13 +592,7 @@ fn info(args: &Args) -> Result<(), String> {
     let len = train.as_ref().map_or(cfg.context_len(), |t| t.seq_len);
     let passes = train.as_ref().map_or(Passes::train(), |t| t.passes());
     let per_token = cfg.train_flops_per_token(len, &passes);
-    println!(
-        "model {} ({}, {} tokens of vocabulary, context {} tokens)",
-        cfg.name(),
-        cfg.arch().name(),
-        cfg.arch().vocab().size(),
-        cfg.context_len()
-    );
+    println!("model {} ({}, {} tokens of vocabulary, context {} tokens)", cfg.name(), cfg.arch().name(), cfg.arch().vocab().size(), cfg.context_len());
     println!("  parameters: {:.1}M total, {:.1}M active per token", total as f64 / 1e6, active as f64 / 1e6);
     println!("  training FLOPs per token: {:.3e} (forward, backward and any recomputation)", per_token);
     println!(
@@ -650,8 +626,7 @@ fn info(args: &Args) -> Result<(), String> {
 fn prepare(args: &Args) -> Result<(), String> {
     args.only(&["arch", "format", "out", "shard-tokens", "loss-roles"])?;
     let arch_name = args.get("arch").unwrap_or(Arch::ALL[0].name());
-    let arch = Arch::parse(arch_name)
-        .ok_or_else(|| format!("unknown architecture {:?} (known: {})", arch_name, Arch::names()))?;
+    let arch = Arch::parse(arch_name).ok_or_else(|| format!("unknown architecture {:?} (known: {})", arch_name, Arch::names()))?;
     let format = match args.need("format")? {
         "raw" => InputFormat::Raw,
         "jsonl" => InputFormat::Jsonl,
@@ -727,9 +702,8 @@ fn main() {
         std::process::exit(2);
     };
     let result = Args::parse(&raw[1..]).and_then(|args| {
-        let seq_len = || -> Result<Option<usize>, String> {
-            args.get("seq-len").map(|v| v.parse().map_err(|_| "--seq-len: invalid value".to_string())).transpose()
-        };
+        let seq_len =
+            || -> Result<Option<usize>, String> { args.get("seq-len").map(|v| v.parse().map_err(|_| "--seq-len: invalid value".to_string())).transpose() };
         match cmd.as_str() {
             "info" => info(&args),
             "prepare" => prepare(&args),
@@ -741,18 +715,7 @@ fn main() {
                 dispatch(&TrainCmd(cfg), backend_name(&args)?, 0)
             }
             "eval" => {
-                args.only(&[
-                    "checkpoint",
-                    "data",
-                    "seq-len",
-                    "micro-batch",
-                    "sequences",
-                    "pooling",
-                    "groups",
-                    "temperature",
-                    "device",
-                    "backend",
-                ])?;
+                args.only(&["checkpoint", "data", "seq-len", "micro-batch", "sequences", "pooling", "groups", "temperature", "device", "backend"])?;
                 let c = EvalCmd {
                     checkpoint: args.need("checkpoint")?.to_string(),
                     data: args.need("data")?.to_string(),
@@ -784,19 +747,7 @@ fn main() {
                 dispatch(&c, backend_name(&args)?, args.num("device", 0)?)
             }
             "generate" => {
-                args.only(&[
-                    "checkpoint",
-                    "prompt",
-                    "chat",
-                    "conversation",
-                    "max-tokens",
-                    "temperature",
-                    "top-k",
-                    "top-p",
-                    "seed",
-                    "device",
-                    "backend",
-                ])?;
+                args.only(&["checkpoint", "prompt", "chat", "conversation", "max-tokens", "temperature", "top-k", "top-p", "seed", "device", "backend"])?;
                 let c = GenerateCmd {
                     checkpoint: args.need("checkpoint")?.to_string(),
                     prompt: args.get("prompt").map(str::to_string),
@@ -808,17 +759,7 @@ fn main() {
                 dispatch(&c, backend_name(&args)?, args.num("device", 0)?)
             }
             "chat" => {
-                args.only(&[
-                    "checkpoint",
-                    "system",
-                    "max-tokens",
-                    "temperature",
-                    "top-k",
-                    "top-p",
-                    "seed",
-                    "device",
-                    "backend",
-                ])?;
+                args.only(&["checkpoint", "system", "max-tokens", "temperature", "top-k", "top-p", "seed", "device", "backend"])?;
                 let c = ChatCmd {
                     checkpoint: args.need("checkpoint")?.to_string(),
                     system: args.get("system").map(str::to_string),
@@ -840,8 +781,7 @@ fn main() {
             }
             "bench" => {
                 args.only(&["model", "micro-batch", "seq-len", "device", "backend"])?;
-                let model =
-                    ModelSpec::Preset(args.get("model").unwrap_or("march1/michi-1-base").to_string()).resolve()?;
+                let model = ModelSpec::Preset(args.get("model").unwrap_or("march1/michi-1-base").to_string()).resolve()?;
                 let seq_len = args.num("seq-len", model.context_len())?;
                 model.check_seq_len(seq_len)?;
                 let c = BenchCmd { model, micro_batch: args.num("micro-batch", 2usize)?, seq_len };

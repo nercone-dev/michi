@@ -119,13 +119,8 @@ impl TokenType {
     }
 }
 
-static VOCAB: LazyLock<Vocab> = LazyLock::new(|| {
-    Vocab::new(&[
-        ClassDef::Named("system", &System::NAMES),
-        ClassDef::Bytes("data"),
-        ClassDef::Named("media", &Media::NAMES),
-    ])
-});
+static VOCAB: LazyLock<Vocab> =
+    LazyLock::new(|| Vocab::new(&[ClassDef::Named("system", &System::NAMES), ClassDef::Bytes("data"), ClassDef::Named("media", &Media::NAMES)]));
 
 /// The MArch 1 vocabulary.
 pub fn vocab() -> &'static Vocab {

@@ -136,13 +136,7 @@ impl GroupShard {
         }
         let name = String::from_utf8_lossy(&name).into_owned();
         if Arch::parse(&name) != Some(arch) || vocab != arch.vocab().size() {
-            return Err(err(format!(
-                "written for {:?} with {} tokens, but the model is {} with {} tokens",
-                name,
-                vocab,
-                arch.name(),
-                arch.vocab().size()
-            )));
+            return Err(err(format!("written for {:?} with {} tokens, but the model is {} with {} tokens", name, vocab, arch.name(), arch.vocab().size())));
         }
         let len = file.metadata().map_err(|e| err(e.to_string()))?.len();
         let index_bytes = count.checked_add(1).and_then(|c| c.checked_mul(8));
@@ -244,10 +238,7 @@ impl GroupDataset {
 
     /// `(file name, group count)` of every shard, in order.
     pub fn shard_list(&self) -> Vec<(String, u64)> {
-        self.shards
-            .iter()
-            .map(|s| (s.path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()), s.count))
-            .collect()
+        self.shards.iter().map(|s| (s.path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()), s.count)).collect()
     }
 
     /// Group `i` in storage order.
@@ -268,11 +259,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let arch = Arch::MArch1;
         let v = arch.vocab().size() as u16;
-        let groups: Vec<Group> = vec![
-            vec![vec![1, 2, 3], vec![4]],
-            vec![vec![v - 1; 5], vec![3], vec![7, 8], vec![9]],
-            vec![vec![0], vec![0]],
-        ];
+        let groups: Vec<Group> = vec![vec![vec![1, 2, 3], vec![4]], vec![vec![v - 1; 5], vec![3], vec![7, 8], vec![9]], vec![vec![0], vec![0]]];
         for (name, part) in [("a.mgrp", &groups[..2]), ("b.mgrp", &groups[2..])] {
             let mut w = GroupWriter::create(&dir.join(name), arch).unwrap();
             for g in part {

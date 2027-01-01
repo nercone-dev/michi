@@ -156,8 +156,7 @@ impl Chat {
         let mut prompt = Encoded::default();
         enc.reply_prompt(&self.record().to_string(), &mut prompt)?;
         let vocab = model.config().arch().vocab();
-        let mut tokens: Vec<Token> =
-            prompt.entries.iter().map(|e| vocab.token(e.id()).ok_or("token outside the vocabulary")).collect::<Result<_, _>>()?;
+        let mut tokens: Vec<Token> = prompt.entries.iter().map(|e| vocab.token(e.id()).ok_or("token outside the vocabulary")).collect::<Result<_, _>>()?;
         let start = tokens.len();
         let s = Sampling { seed: s.seed.wrapping_add(self.turns.len() as u64), ..s.clone() };
         let stop = Generator::run(be, model, &mut tokens, &prompt.media, max_new, &enc.chat_stop(), &s, emit)?;
@@ -188,11 +187,8 @@ mod tests {
         // Only a block that is exactly one call counts.
         assert_eq!(ToolCall::parse(br#"{"tool_call": {"name": "x"}, "other": 1}"#), None);
         assert_eq!(ToolCall::parse(b"The answer is 3."), None);
-        let reply = Reply {
-            thoughts: vec![b"use the tool".to_vec()],
-            contents: vec![b"Let me add.".to_vec(), call.block().into_bytes()],
-            end: ReplyEnd::Normal,
-        };
+        let reply =
+            Reply { thoughts: vec![b"use the tool".to_vec()], contents: vec![b"Let me add.".to_vec(), call.block().into_bytes()], end: ReplyEnd::Normal };
         assert_eq!(reply.tool_calls(), vec![call]);
         let t = reply.turn();
         assert_eq!(t["role"], "self");

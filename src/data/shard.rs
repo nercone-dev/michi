@@ -128,13 +128,7 @@ impl Shard {
         }
         let name = String::from_utf8_lossy(&name).into_owned();
         if Arch::parse(&name) != Some(arch) || vocab != arch.vocab().size() {
-            return Err(err(format!(
-                "written for {:?} with {} tokens, but the model is {} with {} tokens",
-                name,
-                vocab,
-                arch.name(),
-                arch.vocab().size()
-            )));
+            return Err(err(format!("written for {:?} with {} tokens, but the model is {} with {} tokens", name, vocab, arch.name(), arch.vocab().size())));
         }
         let len = file.metadata().map_err(|e| err(e.to_string()))?.len();
         if count.checked_mul(2).and_then(|b| b.checked_add(HEADER)) != Some(len) {
@@ -149,17 +143,13 @@ impl Shard {
             return Err(format!("{}: read past the end", self.path.display()));
         }
         let mut bytes = vec![0u8; 2 * len];
-        self.file
-            .read_exact_at(&mut bytes, HEADER + 2 * start)
-            .map_err(|e| format!("{}: {}", self.path.display(), e))?;
+        self.file.read_exact_at(&mut bytes, HEADER + 2 * start).map_err(|e| format!("{}: {}", self.path.display(), e))?;
         bytes
             .chunks_exact(2)
             .enumerate()
             .map(|(i, c)| {
                 let raw = u16::from_le_bytes([c[0], c[1]]);
-                Entry::from_raw(raw, self.vocab).ok_or_else(|| {
-                    format!("{}: invalid entry {:#06x} at {}", self.path.display(), raw, start + i as u64)
-                })
+                Entry::from_raw(raw, self.vocab).ok_or_else(|| format!("{}: invalid entry {:#06x} at {}", self.path.display(), raw, start + i as u64))
             })
             .collect()
     }

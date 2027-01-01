@@ -54,13 +54,7 @@ impl EmbedPlan {
 
     /// Run `batches` (from a plan over `seqs`) on one model; returns the
     /// embeddings of each batch, in order.
-    pub fn run<B: Backend>(
-        be: &B,
-        model: &mut dyn LanguageModel<B>,
-        seqs: &[Vec<u16>],
-        batches: &[(Vec<usize>, usize)],
-        pooling: Pooling,
-    ) -> Vec<Vec<f32>> {
+    pub fn run<B: Backend>(be: &B, model: &mut dyn LanguageModel<B>, seqs: &[Vec<u16>], batches: &[(Vec<usize>, usize)], pooling: Pooling) -> Vec<Vec<f32>> {
         batches
             .iter()
             .map(|(idx, len)| {
@@ -85,12 +79,7 @@ impl EmbedPlan {
 
     /// Embed every sequence on one model (in batches of `model.max_batch()`).
     /// Each sequence must fit `model.max_len()`.
-    pub fn embed_all<B: Backend>(
-        be: &B,
-        model: &mut dyn LanguageModel<B>,
-        seqs: &[Vec<u16>],
-        pooling: Pooling,
-    ) -> Vec<f32> {
+    pub fn embed_all<B: Backend>(be: &B, model: &mut dyn LanguageModel<B>, seqs: &[Vec<u16>], pooling: Pooling) -> Vec<f32> {
         let need: Vec<usize> = seqs.iter().map(|s| model.embed_len(s.len())).collect();
         let unit = model.config().seq_multiple();
         let plan = EmbedPlan::new(&need, model.max_batch(), unit, model.max_len());

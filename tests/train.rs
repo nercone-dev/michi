@@ -85,10 +85,7 @@ fn train(cfg: TrainConfig) -> Vec<f32> {
 
 fn losses(out: &Path) -> Vec<f64> {
     let log = std::fs::read_to_string(out.join("train.jsonl")).unwrap();
-    log.lines()
-        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .filter_map(|v| v["loss"].as_f64())
-        .collect()
+    log.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).filter_map(|v| v["loss"].as_f64()).collect()
 }
 
 fn max_rel_diff(a: &[f32], b: &[f32]) -> f64 {
@@ -248,11 +245,7 @@ fn contrastive_training() {
     let (first, last) = (l[..3].iter().sum::<f64>() / 3.0, l[l.len() - 3..].iter().sum::<f64>() / 3.0);
     assert!(last < 0.7 * first, "the loss did not fall: {:?}", l);
     let log = std::fs::read_to_string(out.join("train.jsonl")).unwrap();
-    let eval: serde_json::Value = log
-        .lines()
-        .filter_map(|x| serde_json::from_str::<serde_json::Value>(x).ok())
-        .find(|v| v["eval"].is_object())
-        .unwrap();
+    let eval: serde_json::Value = log.lines().filter_map(|x| serde_json::from_str::<serde_json::Value>(x).ok()).find(|v| v["eval"].is_object()).unwrap();
     assert!(eval["eval"]["accuracy"].as_f64().unwrap() > 0.5, "{}", eval);
     // The local stack and the head kept their initial values.
     let cfg = Arch::MArch1.preset("tiny").unwrap();
@@ -275,8 +268,7 @@ fn contrastive_training() {
     let mut t = Trainer::<Cpu>::new(c).unwrap();
     let master = t.master_weights();
     assert_eq!(master[..start].len(), one[..start].len());
-    let bf =
-        |v: &[f32]| v.iter().map(|&x| michi::util::Bf16::to_f32(michi::util::Bf16::from_f32(x))).collect::<Vec<_>>();
+    let bf = |v: &[f32]| v.iter().map(|&x| michi::util::Bf16::to_f32(michi::util::Bf16::from_f32(x))).collect::<Vec<_>>();
     assert_eq!(master, bf(&one));
     t.run().unwrap();
     // The optimizer on the device keeps the frozen (local) part unchanged too.
@@ -330,8 +322,7 @@ fn media_data_prepares_and_trains() {
     for w in 0..ds.windows() {
         let entries = ds.window_at(w).unwrap();
         let media = ds.media_at(w).unwrap();
-        let expect: Vec<usize> =
-            entries.iter().enumerate().filter(|(_, e)| Tokens::payload_of(e.id()).is_some()).map(|(i, _)| i).collect();
+        let expect: Vec<usize> = entries.iter().enumerate().filter(|(_, e)| Tokens::payload_of(e.id()).is_some()).map(|(i, _)| i).collect();
         assert_eq!(media.iter().map(|m| m.index).collect::<Vec<_>>(), expect, "window {}", w);
         for m in &media {
             assert_eq!(Some(m.values.len()), Tokens::payload_of(entries[m.index].id()));

@@ -19,12 +19,7 @@ pub struct EvalReport {
 impl EvalReport {
     pub fn new(vocab: &Vocab) -> EvalReport {
         let n = vocab.classes().len();
-        EvalReport {
-            classes: vocab.classes().iter().map(|c| c.name).collect(),
-            loss: vec![0.0; n],
-            tokens: vec![0; n],
-            sequences: 0,
-        }
+        EvalReport { classes: vocab.classes().iter().map(|c| c.name).collect(), loss: vec![0.0; n], tokens: vec![0; n], sequences: 0 }
     }
 
     pub fn add(&mut self, class: usize, loss: f32) {
@@ -43,12 +38,7 @@ impl EvalReport {
     }
 
     pub fn summary(&self) -> String {
-        let mut s = format!(
-            "{:.4} bits/token over {} tokens ({} sequences)",
-            self.bits_per_token(),
-            self.tokens.iter().sum::<u64>(),
-            self.sequences
-        );
+        let mut s = format!("{:.4} bits/token over {} tokens ({} sequences)", self.bits_per_token(), self.tokens.iter().sum::<u64>(), self.sequences);
         for (i, name) in self.classes.iter().enumerate() {
             if let Some(b) = self.bits_per_token_of(i) {
                 s += &format!("; {} {:.4}", name, b);
@@ -60,10 +50,7 @@ impl EvalReport {
     pub fn to_json(&self) -> serde_json::Value {
         let mut by_class = serde_json::Map::new();
         for (i, name) in self.classes.iter().enumerate() {
-            by_class.insert(
-                name.to_string(),
-                serde_json::json!({ "tokens": self.tokens[i], "bits_per_token": self.bits_per_token_of(i) }),
-            );
+            by_class.insert(name.to_string(), serde_json::json!({ "tokens": self.tokens[i], "bits_per_token": self.bits_per_token_of(i) }));
         }
         serde_json::json!({
             "bits_per_token": self.bits_per_token(),
@@ -79,12 +66,7 @@ pub struct Evaluator;
 impl Evaluator {
     /// Evaluate the first `sequences` windows of `data` (storage order).
     /// Only tokens marked for training count.
-    pub fn run<B: Backend>(
-        be: &B,
-        model: &mut dyn LanguageModel<B>,
-        data: &mut Loader,
-        sequences: usize,
-    ) -> Result<EvalReport, String> {
+    pub fn run<B: Backend>(be: &B, model: &mut dyn LanguageModel<B>, data: &mut Loader, sequences: usize) -> Result<EvalReport, String> {
         let vocab = model.config().arch().vocab();
         let mut report = EvalReport::new(vocab);
         let sequences = sequences.min(data.ds.windows() as usize);
@@ -201,8 +183,7 @@ impl TaskEval {
                 _ => false,
             },
             Match::Tool => reply.tool_calls().iter().any(|c| {
-                Some(c.name.as_str()) == task.answer.get("name").and_then(|n| n.as_str())
-                    && task.answer.get("arguments").is_none_or(|a| *a == c.arguments)
+                Some(c.name.as_str()) == task.answer.get("name").and_then(|n| n.as_str()) && task.answer.get("arguments").is_none_or(|a| *a == c.arguments)
             }),
         }
     }
@@ -228,11 +209,7 @@ impl TaskEval {
                     scores.push(Self::choice_logprob(be, model, enc, &record, c)?);
                 }
                 let best = (0..scores.len()).max_by(|&a, &b| scores[a].total_cmp(&scores[b]).then(b.cmp(&a))).unwrap();
-                Ok(TaskResult {
-                    suite: task.suite.clone(),
-                    correct: best == want,
-                    output: serde_json::json!({ "choice": best, "logprobs": scores }),
-                })
+                Ok(TaskResult { suite: task.suite.clone(), correct: best == want, output: serde_json::json!({ "choice": best, "logprobs": scores }) })
             }
             None => {
                 let mut chat = crate::chat::Chat::from_record(&record)?;
@@ -257,10 +234,7 @@ impl TaskEval {
         let start = prompt.entries.len();
         let mut full = crate::data::media::Encoded::default();
         let mut with = record.clone();
-        with["turns"]
-            .as_array_mut()
-            .unwrap()
-            .push(serde_json::json!({"role": "self", "contents": [{"type": "data", "text": choice}]}));
+        with["turns"].as_array_mut().unwrap().push(serde_json::json!({"role": "self", "contents": [{"type": "data", "text": choice}]}));
         enc.record(&with.to_string(), &mut full)?;
         // The reply's tokens after the turn opening: the content block of the
         // choice. The choice's bytes and the end of the block are scored, so

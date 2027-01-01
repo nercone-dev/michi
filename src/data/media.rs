@@ -196,9 +196,7 @@ impl MediaFile {
         for r in self.runs[first..].iter().take_while(|r| r.position < end) {
             let (a, b) = (r.position.max(start), r.end().min(end));
             let mut bytes = vec![0u8; ((b - a) * r.length) as usize];
-            self.file
-                .read_exact_at(&mut bytes, r.offset + (a - r.position) * r.length)
-                .map_err(|e| format!("{}: {}", self.path.display(), e))?;
+            self.file.read_exact_at(&mut bytes, r.offset + (a - r.position) * r.length).map_err(|e| format!("{}: {}", self.path.display(), e))?;
             for (i, chunk) in bytes.chunks_exact(r.length as usize).enumerate() {
                 out.push(MediaItem { index: (a - start) as usize + i, values: chunk.to_vec() });
             }
@@ -232,11 +230,7 @@ mod tests {
         let part = f.read(4, 3).unwrap();
         assert_eq!(
             part,
-            vec![
-                MediaItem { index: 0, values: vec![3, 4] },
-                MediaItem { index: 1, values: vec![5, 6] },
-                MediaItem { index: 2, values: vec![7, 8, 9] }
-            ]
+            vec![MediaItem { index: 0, values: vec![3, 4] }, MediaItem { index: 1, values: vec![5, 6] }, MediaItem { index: 2, values: vec![7, 8, 9] }]
         );
         assert!(f.read(7, 3).unwrap().is_empty());
         // The index must fit the shard.

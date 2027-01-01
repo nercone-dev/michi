@@ -130,39 +130,10 @@ impl<'a, B: Backend> Gemm<'a, B> {
     /// `C[m x n] = alpha * op(A) * op(B) + beta * C` with packed leading
     /// dimensions and a batch of one.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        trans_a: bool,
-        trans_b: bool,
-        m: usize,
-        n: usize,
-        k: usize,
-        alpha: f32,
-        a: &'a Buf<B>,
-        b: &'a Buf<B>,
-        beta: f32,
-        c: &'a Buf<B>,
-    ) -> Self {
+    pub fn new(trans_a: bool, trans_b: bool, m: usize, n: usize, k: usize, alpha: f32, a: &'a Buf<B>, b: &'a Buf<B>, beta: f32, c: &'a Buf<B>) -> Self {
         let lda = if trans_a { m } else { k };
         let ldb = if trans_b { k } else { n };
-        Gemm {
-            trans_a,
-            trans_b,
-            m,
-            n,
-            k,
-            alpha,
-            a,
-            lda,
-            stride_a: 0,
-            b,
-            ldb,
-            stride_b: 0,
-            beta,
-            c,
-            ldc: n,
-            stride_c: 0,
-            batch: 1,
-        }
+        Gemm { trans_a, trans_b, m, n, k, alpha, a, lda, stride_a: 0, b, ldb, stride_b: 0, beta, c, ldc: n, stride_c: 0, batch: 1 }
     }
 
     /// The same product over `batch` matrices with the given leading
@@ -179,11 +150,7 @@ impl<'a, B: Backend> Gemm<'a, B> {
         let ext = |rows: usize, cols: usize, ld: usize, stride: usize| {
             if rows == 0 || cols == 0 { 0 } else { last * stride + (rows - 1) * ld + cols }
         };
-        (
-            ext(ar, ac, self.lda, self.stride_a),
-            ext(br, bc, self.ldb, self.stride_b),
-            ext(self.m, self.n, self.ldc, self.stride_c),
-        )
+        (ext(ar, ac, self.lda, self.stride_a), ext(br, bc, self.ldb, self.stride_b), ext(self.m, self.n, self.ldc, self.stride_c))
     }
 
     pub(crate) fn validate(&self) {
@@ -441,17 +408,7 @@ pub trait Backend: Sized {
     /// Backward of [`Backend::rmsnorm`]. `dy` F32. Adds into `dx` (F32) and
     /// `dw` (F32). Deterministic.
     #[allow(clippy::too_many_arguments)]
-    fn rmsnorm_bwd(
-        &self,
-        dy: &Buf<Self>,
-        x: &Buf<Self>,
-        w: &Buf<Self>,
-        rstd: &Buf<Self>,
-        dx: &Buf<Self>,
-        dw: &Buf<Self>,
-        rows: usize,
-        d: usize,
-    );
+    fn rmsnorm_bwd(&self, dy: &Buf<Self>, x: &Buf<Self>, w: &Buf<Self>, rstd: &Buf<Self>, dx: &Buf<Self>, dw: &Buf<Self>, rows: usize, d: usize);
 
     /// Rotary position embedding, in place on BF16 `x`.
     ///
@@ -460,52 +417,20 @@ pub trait Backend: Sized {
     /// rotates pairs `(i, i + head_dim/2)` by `pos * theta^(-2i/head_dim)`.
     /// `inverse` rotates by the negative angle (the backward pass).
     #[allow(clippy::too_many_arguments)]
-    fn rope(
-        &self,
-        x: &Buf<Self>,
-        rows: usize,
-        row_stride: usize,
-        heads: usize,
-        head_dim: usize,
-        pos_mod: usize,
-        theta: f32,
-        inverse: bool,
-    );
+    fn rope(&self, x: &Buf<Self>, rows: usize, row_stride: usize, heads: usize, head_dim: usize, pos_mod: usize, theta: f32, inverse: bool);
 
     /// Move head vectors between row layout and head layout (BF16).
     /// Row layout: element `(b*S + s) * row_stride + col + h*hd + i`.
     /// Head layout: element `((b*H + h)*S + s)*hd + i`.
     #[allow(clippy::too_many_arguments)]
-    fn rows_heads(
-        &self,
-        rows: &Buf<Self>,
-        col: usize,
-        row_stride: usize,
-        heads: &Buf<Self>,
-        b: usize,
-        s: usize,
-        h: usize,
-        hd: usize,
-        dir: Permute,
-    );
+    fn rows_heads(&self, rows: &Buf<Self>, col: usize, row_stride: usize, heads: &Buf<Self>, b: usize, s: usize, h: usize, hd: usize, dir: Permute);
 
     /// Causal attention for `heads` independent heads of `s` positions.
     /// `q`, `k`, `v`, `o`: BF16 `[heads, s, hd]`, `hd` one of 16, 32, 64, 128.
     /// `o[i] = sum_{j <= i} softmax_j(scale * q[i] . k[j]) v[j]`; `lse` (F32
     /// `[heads, s]`) receives the log-sum-exp of the scaled scores of each row.
     #[allow(clippy::too_many_arguments)]
-    fn attention(
-        &self,
-        q: &Buf<Self>,
-        k: &Buf<Self>,
-        v: &Buf<Self>,
-        o: &Buf<Self>,
-        lse: &Buf<Self>,
-        heads: usize,
-        s: usize,
-        hd: usize,
-        scale: f32,
-    );
+    fn attention(&self, q: &Buf<Self>, k: &Buf<Self>, v: &Buf<Self>, o: &Buf<Self>, lse: &Buf<Self>, heads: usize, s: usize, hd: usize, scale: f32);
     /// Backward of [`Backend::attention`]. Writes (does not add) BF16 `dq`,
     /// `dk`, `dv`. `delta` is F32 `[heads, s]` scratch. Deterministic.
     #[allow(clippy::too_many_arguments)]
@@ -533,17 +458,7 @@ pub trait Backend: Sized {
     fn local_attn(&self, qkv: &Buf<Self>, out: &Buf<Self>, n: usize, p: usize, h: usize, hd: usize, scale: f32);
     /// Backward of [`Backend::local_attn`]; writes (does not add) BF16 `dqkv`.
     #[allow(clippy::too_many_arguments)]
-    fn local_attn_bwd(
-        &self,
-        qkv: &Buf<Self>,
-        dout: &Buf<Self>,
-        dqkv: &Buf<Self>,
-        n: usize,
-        p: usize,
-        h: usize,
-        hd: usize,
-        scale: f32,
-    );
+    fn local_attn_bwd(&self, qkv: &Buf<Self>, dout: &Buf<Self>, dqkv: &Buf<Self>, n: usize, p: usize, h: usize, hd: usize, scale: f32);
 
     /// `a = silu(hx[:, :f]) * hx[:, f:]`; `hx` BF16 `[m, 2f]`, `a` BF16 `[m, f]`.
     fn swiglu(&self, hx: &Buf<Self>, a: &Buf<Self>, m: usize, f: usize);
@@ -554,33 +469,14 @@ pub trait Backend: Sized {
     /// Writes `loss[r] = -log softmax(logits[r])[targets[r]]` (F32) and BF16
     /// `dlogits[r] = weight[r] * (softmax(logits[r]) - onehot(targets[r]))`.
     #[allow(clippy::too_many_arguments)]
-    fn cross_entropy(
-        &self,
-        logits: &Buf<Self>,
-        targets: &Buf<Self>,
-        weight: &Buf<Self>,
-        loss: &Buf<Self>,
-        dlogits: &Buf<Self>,
-        n: usize,
-        v: usize,
-    );
+    fn cross_entropy(&self, logits: &Buf<Self>, targets: &Buf<Self>, weight: &Buf<Self>, loss: &Buf<Self>, dlogits: &Buf<Self>, n: usize, v: usize);
 
     /// MoE routing. `s = sigmoid(logits)` (F32 `[t, e]`, stored in `scores`);
     /// the `k` experts with the largest `s + bias` are selected (ties go to the
     /// lower index) and written to `idx` (I32 `[t, k]`, descending order);
     /// `gate[t, j] = s[idx] / sum of selected s` (F32 `[t, k]`).
     #[allow(clippy::too_many_arguments)]
-    fn router(
-        &self,
-        logits: &Buf<Self>,
-        bias: &Buf<Self>,
-        scores: &Buf<Self>,
-        idx: &Buf<Self>,
-        gate: &Buf<Self>,
-        t: usize,
-        e: usize,
-        k: usize,
-    );
+    fn router(&self, logits: &Buf<Self>, bias: &Buf<Self>, scores: &Buf<Self>, idx: &Buf<Self>, gate: &Buf<Self>, t: usize, e: usize, k: usize);
     /// Backward of the gate computation in [`Backend::router`]. Writes BF16
     /// `dlogits` `[t, e]` (zero for experts that were not selected, unless
     /// `aux` is given).
@@ -608,30 +504,10 @@ pub trait Backend: Sized {
     /// `w` is F32 `[t, k]` or `None` for all ones. `y` and `out` are both BF16
     /// or both F32. Deterministic.
     #[allow(clippy::too_many_arguments)]
-    fn combine(
-        &self,
-        y: &Buf<Self>,
-        pos: &Buf<Self>,
-        w: Option<&Buf<Self>>,
-        out: &Buf<Self>,
-        tokens: usize,
-        k: usize,
-        d: usize,
-    );
+    fn combine(&self, y: &Buf<Self>, pos: &Buf<Self>, w: Option<&Buf<Self>>, out: &Buf<Self>, tokens: usize, k: usize, d: usize);
     /// Backward of [`Backend::combine`] with weights. `dout` F32 `[t, d]`,
     /// `y` BF16. Writes BF16 `dy[pos[t, j]] = w[t, j] * dout[t]` (other rows
     /// of `dy` are untouched) and F32 `dw[t, j] = dot(dout[t], y[pos[t, j]])`.
     #[allow(clippy::too_many_arguments)]
-    fn combine_bwd(
-        &self,
-        dout: &Buf<Self>,
-        y: &Buf<Self>,
-        pos: &Buf<Self>,
-        w: &Buf<Self>,
-        dy: &Buf<Self>,
-        dw: &Buf<Self>,
-        tokens: usize,
-        k: usize,
-        d: usize,
-    );
+    fn combine_bwd(&self, dout: &Buf<Self>, y: &Buf<Self>, pos: &Buf<Self>, w: &Buf<Self>, dy: &Buf<Self>, dw: &Buf<Self>, tokens: usize, k: usize, d: usize);
 }

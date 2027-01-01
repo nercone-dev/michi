@@ -82,21 +82,10 @@ impl Builder {
                 let ffn_norm = self.add(format!("{}.ffn_norm", p), vec![d], ParamKind::Norm);
                 let ffn = match &s.moe {
                     Some(m) if s.is_moe(l) => {
-                        let router =
-                            self.add(format!("{}.moe.router", p), vec![m.experts, d], ParamKind::Matrix { std });
-                        let w13 = self.add(
-                            format!("{}.moe.experts.w13", p),
-                            vec![m.experts, 2 * s.hidden, d],
-                            ParamKind::Matrix { std },
-                        );
-                        let w2 = self.add(
-                            format!("{}.moe.experts.w2", p),
-                            vec![m.experts, d, s.hidden],
-                            ParamKind::Matrix { std: out_std },
-                        );
-                        let shared = (m.shared_hidden > 0).then(|| {
-                            Box::new(self.ffn_dense(&format!("{}.moe.shared", p), d, m.shared_hidden, std, out_std))
-                        });
+                        let router = self.add(format!("{}.moe.router", p), vec![m.experts, d], ParamKind::Matrix { std });
+                        let w13 = self.add(format!("{}.moe.experts.w13", p), vec![m.experts, 2 * s.hidden, d], ParamKind::Matrix { std });
+                        let w2 = self.add(format!("{}.moe.experts.w2", p), vec![m.experts, d, s.hidden], ParamKind::Matrix { std: out_std });
+                        let shared = (m.shared_hidden > 0).then(|| Box::new(self.ffn_dense(&format!("{}.moe.shared", p), d, m.shared_hidden, std, out_std)));
                         let moe_index = *moe_count;
                         *moe_count += 1;
                         FfnParams::Moe { router, w13, w2, shared, moe_index }
@@ -118,9 +107,7 @@ impl Layout {
         let mut moe_layers = 0;
         let global_embed = b.add("global.embed".into(), vec![rows, cfg.global_embed], ParamKind::Embedding { std });
         let global_in = b.add("global.in_proj".into(), vec![g.dim, p * cfg.global_embed], ParamKind::Matrix { std });
-        let media = |b: &mut Builder, name: &str, m: Media| {
-            b.add(name.into(), vec![cfg.global_embed, m.payload()], ParamKind::Matrix { std })
-        };
+        let media = |b: &mut Builder, name: &str, m: Media| b.add(name.into(), vec![cfg.global_embed, m.payload()], ParamKind::Matrix { std });
         let visual_in = media(&mut b, "global.media.visual", Media::Visual);
         let audio_in = media(&mut b, "global.media.audio", Media::Audio);
         let global_blocks = b.stack("global", g, std, &mut moe_layers);

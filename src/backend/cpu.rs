@@ -330,17 +330,7 @@ impl Backend for Cpu {
         self.fin(&fin_y);
     }
 
-    fn rmsnorm_bwd(
-        &self,
-        dy: &Buf<Self>,
-        x: &Buf<Self>,
-        w: &Buf<Self>,
-        rstd: &Buf<Self>,
-        dx: &Buf<Self>,
-        dw: &Buf<Self>,
-        rows: usize,
-        d: usize,
-    ) {
+    fn rmsnorm_bwd(&self, dy: &Buf<Self>, x: &Buf<Self>, w: &Buf<Self>, rstd: &Buf<Self>, dx: &Buf<Self>, dw: &Buf<Self>, rows: usize, d: usize) {
         let (dy, x, w, rs) = (Self::f(dy).to_vec(), Self::f(x).to_vec(), Self::f(w).to_vec(), Self::f(rstd).to_vec());
         let dx = Self::f(dx);
         let dw = Self::f(dw);
@@ -359,17 +349,7 @@ impl Backend for Cpu {
         }
     }
 
-    fn rope(
-        &self,
-        x: &Buf<Self>,
-        rows: usize,
-        row_stride: usize,
-        heads: usize,
-        head_dim: usize,
-        pos_mod: usize,
-        theta: f32,
-        inverse: bool,
-    ) {
+    fn rope(&self, x: &Buf<Self>, rows: usize, row_stride: usize, heads: usize, head_dim: usize, pos_mod: usize, theta: f32, inverse: bool) {
         let fin_x = x.clone();
         {
             let x = Self::f(x);
@@ -394,18 +374,7 @@ impl Backend for Cpu {
         self.fin(&fin_x);
     }
 
-    fn rows_heads(
-        &self,
-        rows: &Buf<Self>,
-        col: usize,
-        row_stride: usize,
-        heads: &Buf<Self>,
-        b: usize,
-        s: usize,
-        h: usize,
-        hd: usize,
-        dir: Permute,
-    ) {
+    fn rows_heads(&self, rows: &Buf<Self>, col: usize, row_stride: usize, heads: &Buf<Self>, b: usize, s: usize, h: usize, hd: usize, dir: Permute) {
         let fin_rows = rows.clone();
         let fin_heads = heads.clone();
         {
@@ -429,18 +398,7 @@ impl Backend for Cpu {
         self.fin(&fin_heads);
     }
 
-    fn attention(
-        &self,
-        q: &Buf<Self>,
-        k: &Buf<Self>,
-        v: &Buf<Self>,
-        o: &Buf<Self>,
-        lse: &Buf<Self>,
-        heads: usize,
-        s: usize,
-        hd: usize,
-        scale: f32,
-    ) {
+    fn attention(&self, q: &Buf<Self>, k: &Buf<Self>, v: &Buf<Self>, o: &Buf<Self>, lse: &Buf<Self>, heads: usize, s: usize, hd: usize, scale: f32) {
         let fin_o = o.clone();
         {
             let (q, k, v) = (Self::f(q).to_vec(), Self::f(k).to_vec(), Self::f(v).to_vec());
@@ -448,9 +406,7 @@ impl Backend for Cpu {
             for h in 0..heads {
                 let base = h * s * hd;
                 for i in 0..s {
-                    let sc: Vec<f32> = (0..=i)
-                        .map(|j| (0..hd).map(|c| q[base + i * hd + c] * k[base + j * hd + c]).sum::<f32>() * scale)
-                        .collect();
+                    let sc: Vec<f32> = (0..=i).map(|j| (0..hd).map(|c| q[base + i * hd + c] * k[base + j * hd + c]).sum::<f32>() * scale).collect();
                     let m = sc.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
                     let sum: f32 = sc.iter().map(|x| (x - m).exp()).sum();
                     lse[h * s + i] = m + sum.ln();
@@ -482,14 +438,8 @@ impl Backend for Cpu {
     ) {
         let (fin_dq, fin_dk, fin_dv) = (dq.clone(), dk.clone(), dv.clone());
         {
-            let (q, k, v, o, d_o, lse) = (
-                Self::f(q).to_vec(),
-                Self::f(k).to_vec(),
-                Self::f(v).to_vec(),
-                Self::f(o).to_vec(),
-                Self::f(dout).to_vec(),
-                Self::f(lse).to_vec(),
-            );
+            let (q, k, v, o, d_o, lse) =
+                (Self::f(q).to_vec(), Self::f(k).to_vec(), Self::f(v).to_vec(), Self::f(o).to_vec(), Self::f(dout).to_vec(), Self::f(lse).to_vec());
             let delta = Self::f(delta);
             let (dq, dk, dv) = (Self::f(dq), Self::f(dk), Self::f(dv));
             for h in 0..heads {
@@ -529,12 +479,7 @@ impl Backend for Cpu {
             for base in (0..n).step_by(p) {
                 for head in 0..h {
                     for i in 0..p {
-                        let s: Vec<f32> = (0..=i)
-                            .map(|j| {
-                                (0..hd).map(|c| at(base + i, 0, head, c) * at(base + j, 1, head, c)).sum::<f32>()
-                                    * scale
-                            })
-                            .collect();
+                        let s: Vec<f32> = (0..=i).map(|j| (0..hd).map(|c| at(base + i, 0, head, c) * at(base + j, 1, head, c)).sum::<f32>() * scale).collect();
                         let m = s.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
                         let sum: f32 = s.iter().map(|v| (v - m).exp()).sum();
                         for c in 0..hd {
@@ -551,17 +496,7 @@ impl Backend for Cpu {
         self.fin(&fin_out);
     }
 
-    fn local_attn_bwd(
-        &self,
-        qkv: &Buf<Self>,
-        dout: &Buf<Self>,
-        dqkv: &Buf<Self>,
-        n: usize,
-        p: usize,
-        h: usize,
-        hd: usize,
-        scale: f32,
-    ) {
+    fn local_attn_bwd(&self, qkv: &Buf<Self>, dout: &Buf<Self>, dqkv: &Buf<Self>, n: usize, p: usize, h: usize, hd: usize, scale: f32) {
         let fin_dqkv = dqkv.clone();
         {
             let (qkv, dout) = (Self::f(qkv).to_vec(), Self::f(dout).to_vec());
@@ -574,19 +509,10 @@ impl Backend for Cpu {
                     let mut pr = vec![0.0f32; p * p];
                     let mut dsm = vec![0.0f32; p * p];
                     for i in 0..p {
-                        let s: Vec<f32> = (0..=i)
-                            .map(|j| {
-                                (0..hd).map(|c| at(base + i, 0, head, c) * at(base + j, 1, head, c)).sum::<f32>()
-                                    * scale
-                            })
-                            .collect();
+                        let s: Vec<f32> = (0..=i).map(|j| (0..hd).map(|c| at(base + i, 0, head, c) * at(base + j, 1, head, c)).sum::<f32>() * scale).collect();
                         let m = s.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
                         let sum: f32 = s.iter().map(|v| (v - m).exp()).sum();
-                        let dpv: Vec<f32> = (0..=i)
-                            .map(|j| {
-                                (0..hd).map(|c| dout[(base + i) * d + head * hd + c] * at(base + j, 2, head, c)).sum()
-                            })
-                            .collect();
+                        let dpv: Vec<f32> = (0..=i).map(|j| (0..hd).map(|c| dout[(base + i) * d + head * hd + c] * at(base + j, 2, head, c)).sum()).collect();
                         let mut dot = 0.0;
                         for j in 0..=i {
                             pr[i * p + j] = (s[j] - m).exp() / sum;
@@ -647,16 +573,7 @@ impl Backend for Cpu {
         self.fin(&fin_dh);
     }
 
-    fn cross_entropy(
-        &self,
-        logits: &Buf<Self>,
-        targets: &Buf<Self>,
-        weight: &Buf<Self>,
-        loss: &Buf<Self>,
-        dlogits: &Buf<Self>,
-        n: usize,
-        v: usize,
-    ) {
+    fn cross_entropy(&self, logits: &Buf<Self>, targets: &Buf<Self>, weight: &Buf<Self>, loss: &Buf<Self>, dlogits: &Buf<Self>, n: usize, v: usize) {
         let fin_dlogits = dlogits.clone();
         {
             let (lg, t, w) = (Self::f(logits).to_vec(), Self::i(targets), Self::f(weight));
@@ -676,17 +593,7 @@ impl Backend for Cpu {
         self.fin(&fin_dlogits);
     }
 
-    fn router(
-        &self,
-        logits: &Buf<Self>,
-        bias: &Buf<Self>,
-        scores: &Buf<Self>,
-        idx: &Buf<Self>,
-        gate: &Buf<Self>,
-        t: usize,
-        e: usize,
-        k: usize,
-    ) {
+    fn router(&self, logits: &Buf<Self>, bias: &Buf<Self>, scores: &Buf<Self>, idx: &Buf<Self>, gate: &Buf<Self>, t: usize, e: usize, k: usize) {
         let (lg, bias) = (Self::f(logits).to_vec(), Self::f(bias).to_vec());
         let (sc, idx, gate) = (Self::f(scores), Self::i(idx), Self::f(gate));
         for r in 0..t {
@@ -775,16 +682,7 @@ impl Backend for Cpu {
         self.fin(&fin_dst);
     }
 
-    fn combine(
-        &self,
-        y: &Buf<Self>,
-        pos: &Buf<Self>,
-        w: Option<&Buf<Self>>,
-        out: &Buf<Self>,
-        tokens: usize,
-        k: usize,
-        d: usize,
-    ) {
+    fn combine(&self, y: &Buf<Self>, pos: &Buf<Self>, w: Option<&Buf<Self>>, out: &Buf<Self>, tokens: usize, k: usize, d: usize) {
         let fin_out = out.clone();
         {
             assert_eq!(y.dtype, out.dtype, "combine: y and out must have the same type");
@@ -805,18 +703,7 @@ impl Backend for Cpu {
         self.fin(&fin_out);
     }
 
-    fn combine_bwd(
-        &self,
-        dout: &Buf<Self>,
-        y: &Buf<Self>,
-        pos: &Buf<Self>,
-        w: &Buf<Self>,
-        dy: &Buf<Self>,
-        dw: &Buf<Self>,
-        tokens: usize,
-        k: usize,
-        d: usize,
-    ) {
+    fn combine_bwd(&self, dout: &Buf<Self>, y: &Buf<Self>, pos: &Buf<Self>, w: &Buf<Self>, dy: &Buf<Self>, dw: &Buf<Self>, tokens: usize, k: usize, d: usize) {
         let fin_dy = dy.clone();
         {
             let (dout, y, pos, w) = (Self::f(dout).to_vec(), Self::f(y).to_vec(), Self::i(pos), Self::f(w).to_vec());

@@ -150,18 +150,8 @@ impl Runtime for CudaRuntime {
                 Err(_) => 256,
             };
             let none = std::ptr::null_mut();
-            let mut rt = CudaRuntime {
-                ordinal,
-                device,
-                ctx,
-                stream,
-                module,
-                lt,
-                softmax_fwd: none,
-                softmax_p: none,
-                softmax_ds: none,
-                attn_workspace: mb << 20,
-            };
+            let mut rt =
+                CudaRuntime { ordinal, device, ctx, stream, module, lt, softmax_fwd: none, softmax_p: none, softmax_ds: none, attn_workspace: mb << 20 };
             rt.softmax_fwd = rt.function("causal_softmax_fwd");
             rt.softmax_p = rt.function("causal_softmax_p");
             rt.softmax_ds = rt.function("causal_softmax_ds");
@@ -228,22 +218,7 @@ impl Runtime for CudaRuntime {
     unsafe fn launch(&self, f: CUfunction, grid: (u32, u32, u32), block: u32, args: &mut [u64]) {
         let mut params: Vec<*mut c_void> = args.iter_mut().map(|s| s as *mut u64 as *mut c_void).collect();
         unsafe {
-            check(
-                cuLaunchKernel(
-                    f,
-                    grid.0,
-                    grid.1,
-                    grid.2,
-                    block,
-                    1,
-                    1,
-                    0,
-                    self.stream,
-                    params.as_mut_ptr(),
-                    std::ptr::null_mut(),
-                ),
-                "cuLaunchKernel",
-            );
+            check(cuLaunchKernel(f, grid.0, grid.1, grid.2, block, 1, 1, 0, self.stream, params.as_mut_ptr(), std::ptr::null_mut()), "cuLaunchKernel");
         }
     }
 
@@ -264,39 +239,20 @@ impl Runtime for CudaRuntime {
             let op = |t: bool| -> cublasOperation_t { if t { CUBLAS_OP_T } else { CUBLAS_OP_N } };
             let (op_a, op_b) = (op(first.trans), op(second.trans));
             let sz = std::mem::size_of::<cublasOperation_t>();
-            check_lt(
-                cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_TRANSA, &op_a as *const _ as _, sz),
-                "TRANSA",
-            );
-            check_lt(
-                cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_TRANSB, &op_b as *const _ as _, sz),
-                "TRANSB",
-            );
+            check_lt(cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_TRANSA, &op_a as *const _ as _, sz), "TRANSA");
+            check_lt(cublasLtMatmulDescSetAttribute(desc, CUBLASLT_MATMUL_DESC_TRANSB, &op_b as *const _ as _, sz), "TRANSB");
             let layout = |dtype: cudaDataType, m: &ColumnMajor| {
                 let mut l = std::ptr::null_mut();
-                check_lt(
-                    cublasLtMatrixLayoutCreate(&mut l, dtype, m.rows as u64, m.cols as u64, m.ld as i64),
-                    "MatrixLayoutCreate",
-                );
+                check_lt(cublasLtMatrixLayoutCreate(&mut l, dtype, m.rows as u64, m.cols as u64, m.ld as i64), "MatrixLayoutCreate");
                 if k.batch > 1 {
                     let count = k.batch as i32;
                     let stride = m.stride as i64;
                     check_lt(
-                        cublasLtMatrixLayoutSetAttribute(
-                            l,
-                            CUBLASLT_MATRIX_LAYOUT_BATCH_COUNT,
-                            &count as *const _ as _,
-                            std::mem::size_of::<i32>(),
-                        ),
+                        cublasLtMatrixLayoutSetAttribute(l, CUBLASLT_MATRIX_LAYOUT_BATCH_COUNT, &count as *const _ as _, std::mem::size_of::<i32>()),
                         "BATCH_COUNT",
                     );
                     check_lt(
-                        cublasLtMatrixLayoutSetAttribute(
-                            l,
-                            CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET,
-                            &stride as *const _ as _,
-                            std::mem::size_of::<i64>(),
-                        ),
+                        cublasLtMatrixLayoutSetAttribute(l, CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET, &stride as *const _ as _, std::mem::size_of::<i64>()),
                         "STRIDED_BATCH_OFFSET",
                     );
                 }
@@ -310,12 +266,7 @@ impl Runtime for CudaRuntime {
             check_lt(cublasLtMatmulPreferenceCreate(&mut pref), "PreferenceCreate");
             let ws = GEMM_WORKSPACE_BYTES as u64;
             check_lt(
-                cublasLtMatmulPreferenceSetAttribute(
-                    pref,
-                    CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES,
-                    &ws as *const _ as _,
-                    std::mem::size_of::<u64>(),
-                ),
+                cublasLtMatmulPreferenceSetAttribute(pref, CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &ws as *const _ as _, std::mem::size_of::<u64>()),
                 "MAX_WORKSPACE_BYTES",
             );
             // The library's A is our B, its B our A, C and D our C. Without
@@ -327,26 +278,12 @@ impl Runtime for CudaRuntime {
                 (CUBLASLT_MATMUL_PREF_MIN_ALIGNMENT_C_BYTES, our_c),
                 (CUBLASLT_MATMUL_PREF_MIN_ALIGNMENT_D_BYTES, our_c),
             ] {
-                check_lt(
-                    cublasLtMatmulPreferenceSetAttribute(pref, attr, &v as *const u32 as _, std::mem::size_of::<u32>()),
-                    "MIN_ALIGNMENT",
-                );
+                check_lt(cublasLtMatmulPreferenceSetAttribute(pref, attr, &v as *const u32 as _, std::mem::size_of::<u32>()), "MIN_ALIGNMENT");
             }
             let max = max.max(1);
             let mut results: Vec<cublasLtMatmulHeuristicResult_t> = vec![std::mem::zeroed(); max];
             let mut returned = 0;
-            let status = cublasLtMatmulAlgoGetHeuristic(
-                self.lt,
-                desc,
-                a,
-                b,
-                c,
-                c,
-                pref,
-                max as i32,
-                results.as_mut_ptr(),
-                &mut returned,
-            );
+            let status = cublasLtMatmulAlgoGetHeuristic(self.lt, desc, a, b, c, c, pref, max as i32, results.as_mut_ptr(), &mut returned);
             cublasLtMatmulPreferenceDestroy(pref);
             let algos: Vec<(cublasLtMatmulAlgo_t, usize)> = results[..(returned.max(0) as usize).min(max)]
                 .iter()
@@ -364,17 +301,7 @@ impl Runtime for CudaRuntime {
         }
     }
 
-    fn matmul(
-        &self,
-        plan: &CudaPlan,
-        alpha: f32,
-        a: DevicePtr,
-        b: DevicePtr,
-        beta: f32,
-        c: DevicePtr,
-        workspace: DevicePtr,
-        workspace_bytes: usize,
-    ) {
+    fn matmul(&self, plan: &CudaPlan, alpha: f32, a: DevicePtr, b: DevicePtr, beta: f32, c: DevicePtr, workspace: DevicePtr, workspace_bytes: usize) {
         let p = |x: DevicePtr| x as usize as *mut c_void;
         // The library's first operand is our B (see `GemmShape`).
         unsafe {
@@ -402,18 +329,7 @@ impl Runtime for CudaRuntime {
         }
     }
 
-    fn attention(
-        gpu: &Cuda,
-        q: &Buf<Cuda>,
-        k: &Buf<Cuda>,
-        v: &Buf<Cuda>,
-        o: &Buf<Cuda>,
-        lse: &Buf<Cuda>,
-        heads: usize,
-        s: usize,
-        hd: usize,
-        scale: f32,
-    ) {
+    fn attention(gpu: &Cuda, q: &Buf<Cuda>, k: &Buf<Cuda>, v: &Buf<Cuda>, o: &Buf<Cuda>, lse: &Buf<Cuda>, heads: usize, s: usize, hd: usize, scale: f32) {
         let rt = gpu.runtime();
         // Scratch per score: S (F32) and P (BF16).
         let chunk = rt.heads_per_chunk(heads, s, 6);
@@ -422,31 +338,11 @@ impl Runtime for CudaRuntime {
         while h0 < heads {
             let c = chunk.min(heads - h0);
             let (sc, p) = gpu.scratch_pair(c * ss, c * ss);
-            let (qc, kc, vc, oc) = (
-                q.slice(h0 * hs, c * hs),
-                k.slice(h0 * hs, c * hs),
-                v.slice(h0 * hs, c * hs),
-                o.slice(h0 * hs, c * hs),
-            );
+            let (qc, kc, vc, oc) = (q.slice(h0 * hs, c * hs), k.slice(h0 * hs, c * hs), v.slice(h0 * hs, c * hs), o.slice(h0 * hs, c * hs));
             let lc = lse.slice(h0 * s, c * s);
-            gpu.gemm(&Gemm::new(false, true, s, s, hd, scale, &qc, &kc, 0.0, &sc).strided(
-                c,
-                (hd, hs),
-                (hd, hs),
-                (s, ss),
-            ));
-            gpu.launch(
-                rt.softmax_fwd,
-                (s as u32, c as u32, 1),
-                THREADS,
-                Args::new().ptr(Cuda::addr(&sc)).ptr(Cuda::addr(&p)).ptr(Cuda::addr(&lc)).i32(s),
-            );
-            gpu.gemm(&Gemm::new(false, false, s, hd, s, 1.0, &p, &vc, 0.0, &oc).strided(
-                c,
-                (s, ss),
-                (hd, hs),
-                (hd, hs),
-            ));
+            gpu.gemm(&Gemm::new(false, true, s, s, hd, scale, &qc, &kc, 0.0, &sc).strided(c, (hd, hs), (hd, hs), (s, ss)));
+            gpu.launch(rt.softmax_fwd, (s as u32, c as u32, 1), THREADS, Args::new().ptr(Cuda::addr(&sc)).ptr(Cuda::addr(&p)).ptr(Cuda::addr(&lc)).i32(s));
+            gpu.gemm(&Gemm::new(false, false, s, hd, s, 1.0, &p, &vc, 0.0, &oc).strided(c, (s, ss), (hd, hs), (hd, hs)));
             h0 += c;
         }
     }
@@ -484,12 +380,7 @@ impl Runtime for CudaRuntime {
             let sq = (s, ss);
             // S = scale * Q K^T; P = exp(S - lse).
             gpu.gemm(&Gemm::new(false, true, s, s, hd, scale, &qc, &kc, 0.0, &sc).strided(c, rows, rows, sq));
-            gpu.launch(
-                rt.softmax_p,
-                (s as u32, c as u32, 1),
-                THREADS,
-                Args::new().ptr(Cuda::addr(&sc)).ptr(Cuda::addr(&lc)).ptr(Cuda::addr(&p)).i32(s),
-            );
+            gpu.launch(rt.softmax_p, (s as u32, c as u32, 1), THREADS, Args::new().ptr(Cuda::addr(&sc)).ptr(Cuda::addr(&lc)).ptr(Cuda::addr(&p)).i32(s));
             // dV = P^T dO; dP = dO V^T.
             gpu.gemm(&Gemm::new(true, false, s, hd, s, 1.0, &p, &doc, 0.0, &dvc).strided(c, sq, rows, rows));
             gpu.gemm(&Gemm::new(false, true, s, s, hd, 1.0, &doc, &vc, 0.0, &dp).strided(c, rows, rows, sq));
@@ -498,13 +389,7 @@ impl Runtime for CudaRuntime {
                 rt.softmax_ds,
                 (s as u32, c as u32, 1),
                 THREADS,
-                Args::new()
-                    .ptr(Cuda::addr(&sc))
-                    .ptr(Cuda::addr(&dp))
-                    .ptr(Cuda::addr(&lc))
-                    .ptr(Cuda::addr(&dc))
-                    .ptr(Cuda::addr(&p))
-                    .i32(s),
+                Args::new().ptr(Cuda::addr(&sc)).ptr(Cuda::addr(&dp)).ptr(Cuda::addr(&lc)).ptr(Cuda::addr(&dc)).ptr(Cuda::addr(&p)).i32(s),
             );
             // dQ = scale * dS K; dK = scale * dS^T Q.
             gpu.gemm(&Gemm::new(false, false, s, hd, s, scale, &p, &kc, 0.0, &dqc).strided(c, sq, rows, rows));

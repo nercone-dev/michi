@@ -96,15 +96,11 @@ impl Generator {
     ) -> Result<Stop, String> {
         let arch = model.config().arch();
         let vocab = arch.vocab();
-        let input_only: Vec<usize> =
-            (0..vocab.size()).filter(|&i| vocab.token(i as u16).is_some_and(|t| arch.input_only(t))).collect();
+        let input_only: Vec<usize> = (0..vocab.size()).filter(|&i| vocab.token(i as u16).is_some_and(|t| arch.input_only(t))).collect();
         let needing: Vec<usize> = (0..tokens.len()).filter(|&i| arch.input_only(tokens[i])).collect();
         let given: Vec<usize> = media.iter().map(|m| m.index).collect();
         if needing != given {
-            return Err(format!(
-                "the prompt has media tokens at {:?} but payloads for {:?}",
-                needing, given
-            ));
+            return Err(format!("the prompt has media tokens at {:?} but payloads for {:?}", needing, given));
         }
         for m in media {
             let want = arch.payload_len(tokens[m.index]);
@@ -204,8 +200,7 @@ mod tests {
         ];
         for seed in [1, 2] {
             model.set_weights(&be, &cfg.layout().init(seed));
-            let batch =
-                Batch { b: 1, len, tokens: tokens.clone(), weights: vec![1.0; len], media: media.clone() };
+            let batch = Batch { b: 1, len, tokens: tokens.clone(), weights: vec![1.0; len], media: media.clone() };
             model.forward(&be, &batch, false);
             let full: Vec<Vec<f32>> = (0..len).map(|k| model.logits_at(&be, k)).collect();
             for k in 0..len {

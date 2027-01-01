@@ -81,23 +81,13 @@ pub struct MelSpectrogram {
 }
 
 impl MelSpectrogram {
-    pub fn new(
-        sample_rate: usize,
-        n_fft: usize,
-        window: usize,
-        hop: usize,
-        mels: usize,
-        f_min: f64,
-        f_max: f64,
-    ) -> MelSpectrogram {
+    pub fn new(sample_rate: usize, n_fft: usize, window: usize, hop: usize, mels: usize, f_min: f64, f_max: f64) -> MelSpectrogram {
         assert!(window > 0 && window <= n_fft && hop > 0 && mels > 0, "invalid spectrogram settings");
         assert!(0.0 <= f_min && f_min < f_max && f_max <= sample_rate as f64 / 2.0, "invalid mel range");
-        let hann =
-            (0..window).map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / window as f64).cos()).collect();
+        let hann = (0..window).map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / window as f64).cos()).collect();
         let bins = n_fft / 2 + 1;
         let (lo, hi) = (Self::hz_to_mel(f_min), Self::hz_to_mel(f_max));
-        let edges: Vec<f64> =
-            (0..mels + 2).map(|i| Self::mel_to_hz(lo + (hi - lo) * i as f64 / (mels + 1) as f64)).collect();
+        let edges: Vec<f64> = (0..mels + 2).map(|i| Self::mel_to_hz(lo + (hi - lo) * i as f64 / (mels + 1) as f64)).collect();
         let filters = (0..mels)
             .map(|m| {
                 let (l, c, r) = (edges[m], edges[m + 1], edges[m + 2]);
@@ -193,8 +183,7 @@ mod tests {
     fn a_tone_peaks_in_the_filter_around_its_frequency() {
         let m = MelSpectrogram::new(16000, 512, 400, 160, 64, 0.0, 8000.0);
         let tone = 1000.0;
-        let x: Vec<f32> =
-            (0..1600).map(|i| (2.0 * std::f64::consts::PI * tone * i as f64 / 16000.0).sin() as f32).collect();
+        let x: Vec<f32> = (0..1600).map(|i| (2.0 * std::f64::consts::PI * tone * i as f64 / 16000.0).sin() as f32).collect();
         assert_eq!(m.frames(x.len()), 10);
         let s = m.compute(&x);
         assert_eq!(s.len(), 10 * 64);

@@ -85,16 +85,7 @@ pub struct GroupPreparer {
 impl GroupPreparer {
     pub fn new(arch: Arch, out_dir: &Path, shard_tokens: u64) -> Result<GroupPreparer, String> {
         Preparer::check_empty(out_dir)?;
-        Ok(GroupPreparer {
-            arch,
-            out_dir: out_dir.to_path_buf(),
-            shard_tokens,
-            next_index: 0,
-            current: None,
-            written: Vec::new(),
-            tokens: 0,
-            records: 0,
-        })
+        Ok(GroupPreparer { arch, out_dir: out_dir.to_path_buf(), shard_tokens, next_index: 0, current: None, written: Vec::new(), tokens: 0, records: 0 })
     }
 
     pub fn push(&mut self, group: &[Vec<u16>]) -> Result<(), String> {
@@ -213,8 +204,7 @@ impl Preparer {
     /// Append one encoded record.
     pub fn push(&mut self, rec: &Encoded) -> Result<(), String> {
         let entries = &rec.entries;
-        let full =
-            self.current.as_ref().is_none_or(|w| w.count() > 0 && w.count() + entries.len() as u64 > self.shard_tokens);
+        let full = self.current.as_ref().is_none_or(|w| w.count() > 0 && w.count() + entries.len() as u64 > self.shard_tokens);
         if full {
             self.rotate()?;
         }
@@ -281,10 +271,8 @@ impl Preparer {
 
     fn collect(path: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
         if path.is_dir() {
-            let mut entries: Vec<PathBuf> = std::fs::read_dir(path)
-                .map_err(|e| format!("{}: {}", path.display(), e))?
-                .filter_map(|e| e.ok().map(|e| e.path()))
-                .collect();
+            let mut entries: Vec<PathBuf> =
+                std::fs::read_dir(path).map_err(|e| format!("{}: {}", path.display(), e))?.filter_map(|e| e.ok().map(|e| e.path())).collect();
             entries.sort();
             for e in entries {
                 Self::collect(&e, out)?;

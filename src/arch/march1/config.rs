@@ -106,8 +106,7 @@ impl Config {
     }
 
     /// Names of the built-in presets.
-    pub const PRESETS: &'static [&'static str] =
-        &["tiny", "michi-1-base", "michi-1-small", "michi-1-medium", "michi-1-large"];
+    pub const PRESETS: &'static [&'static str] = &["tiny", "michi-1-base", "michi-1-small", "michi-1-medium", "michi-1-large"];
 
     pub fn preset(name: &str) -> Option<Config> {
         let moe = |experts: usize, first_dense: usize, shared: usize| {
@@ -121,13 +120,7 @@ impl Config {
                 row_align: MoeConfig::default_row_align(),
             })
         };
-        let stack = |dim: usize, layers: usize, heads: usize, hidden: usize, moe: Option<MoeConfig>| StackConfig {
-            dim,
-            layers,
-            heads,
-            hidden,
-            moe,
-        };
+        let stack = |dim: usize, layers: usize, heads: usize, hidden: usize, moe: Option<MoeConfig>| StackConfig { dim, layers, heads, hidden, moe };
         let model = |name: &str, global_embed: usize, global: StackConfig, local: StackConfig| Config {
             name: name.to_string(),
             patch: 6,
@@ -141,33 +134,22 @@ impl Config {
         };
         Some(match name {
             // For tests and smoke runs.
-            "tiny" => Config {
-                patch: 3,
-                context: 8,
-                ..model("tiny", 8, stack(32, 3, 2, 16, moe(4, 1, 16)), stack(16, 1, 2, 32, None))
-            },
+            "tiny" => Config { patch: 3, context: 8, ..model("tiny", 8, stack(32, 3, 2, 16, moe(4, 1, 16)), stack(16, 1, 2, 32, None)) },
             // The Michi 1 presets form a growth chain (see `grow`): every
             // size is at least the previous one, and the head dimension is
             // 128 everywhere.
             // Michi 1 Base (~259M total, ~121M active)
-            "michi-1-base" => {
-                model("michi-1-base", 192, stack(768, 14, 6, 768, moe(8, 1, 768)), stack(512, 3, 4, 1536, None))
-            }
+            "michi-1-base" => model("michi-1-base", 192, stack(768, 14, 6, 768, moe(8, 1, 768)), stack(512, 3, 4, 1536, None)),
             // Michi 1 Small (~512M total, ~140M active)
-            "michi-1-small" => {
-                model("michi-1-small", 192, stack(768, 16, 6, 768, moe(16, 1, 768)), stack(512, 4, 4, 1536, None))
-            }
+            "michi-1-small" => model("michi-1-small", 192, stack(768, 16, 6, 768, moe(16, 1, 768)), stack(512, 4, 4, 1536, None)),
             // Michi 1 Medium (~1016M total, ~384M active)
-            "michi-1-medium" => {
-                model("michi-1-medium", 256, stack(1152, 18, 9, 768, moe(16, 1, 2560)), stack(640, 5, 5, 1920, None))
-            }
+            "michi-1-medium" => model("michi-1-medium", 256, stack(1152, 18, 9, 768, moe(16, 1, 2560)), stack(640, 5, 5, 1920, None)),
             // Michi 1 Large (~2033M total, ~512M active), with a context of
             // 4096 patches (24576 bytes) for long tasks; it trains at 2048
             // patches and is extended in its anneal run.
-            "michi-1-large" => Config {
-                context: 4096,
-                ..model("michi-1-large", 256, stack(1280, 18, 10, 896, moe(28, 1, 3328)), stack(640, 6, 5, 1920, None))
-            },
+            "michi-1-large" => {
+                Config { context: 4096, ..model("michi-1-large", 256, stack(1280, 18, 10, 896, moe(28, 1, 3328)), stack(640, 6, 5, 1920, None)) }
+            }
             _ => return None,
         })
     }
@@ -224,10 +206,7 @@ impl Config {
             }
         }
         if !Self::GLOBAL_HEAD_DIMS.contains(&self.global.head_dim()) {
-            return err(&format!(
-                "global head dimension must be one of {:?} (attention kernels)",
-                Self::GLOBAL_HEAD_DIMS
-            ));
+            return err(&format!("global head dimension must be one of {:?} (attention kernels)", Self::GLOBAL_HEAD_DIMS));
         }
         if self.local.head_dim() > Self::MAX_LOCAL_HEAD_DIM {
             return err(&format!("local head dimension must be at most {}", Self::MAX_LOCAL_HEAD_DIM));
@@ -263,11 +242,7 @@ impl Config {
                 }
             }
         }
-        let local = p * l.dim * g.dim
-            + Self::embed_rows() * l.dim
-            + l.layers * (2 * l.dim + 4 * l.dim * l.dim + 3 * l.dim * l.hidden)
-            + l.dim
-            + v * l.dim;
+        let local = p * l.dim * g.dim + Self::embed_rows() * l.dim + l.layers * (2 * l.dim + 4 * l.dim * l.dim + 3 * l.dim * l.hidden) + l.dim + v * l.dim;
         (total + local, active + local)
     }
 
@@ -282,9 +257,7 @@ impl Config {
         for i in 0..g.layers {
             per_patch += 4 * g.dim * g.dim;
             per_patch += match &g.moe {
-                Some(m) if g.is_moe(i) => {
-                    m.experts * g.dim + m.top_k * 3 * g.dim * g.hidden + 3 * g.dim * m.shared_hidden
-                }
+                Some(m) if g.is_moe(i) => m.experts * g.dim + m.top_k * 3 * g.dim * g.hidden + 3 * g.dim * m.shared_hidden,
                 _ => 3 * g.dim * g.dense_hidden(i),
             };
         }
@@ -309,10 +282,8 @@ impl Config {
     /// [`Self::attention_flops_per_token`].
     pub fn forward_flops_parts(&self, seq_patches: usize) -> (f64, f64, f64) {
         let (p, g, l) = (self.patch, &self.global, &self.local);
-        let rest = 2.0
-            * ((g.dim * p * self.global_embed + p * l.dim * g.dim) as f64 / p as f64 + (vocab().size() * l.dim) as f64);
-        let local = 2.0 * (l.layers * (4 * l.dim * l.dim + 3 * l.dim * l.hidden)) as f64
-            + 2.0 * 2.0 * (p * l.dim * l.layers) as f64;
+        let rest = 2.0 * ((g.dim * p * self.global_embed + p * l.dim * g.dim) as f64 / p as f64 + (vocab().size() * l.dim) as f64);
+        let local = 2.0 * (l.layers * (4 * l.dim * l.dim + 3 * l.dim * l.hidden)) as f64 + 2.0 * 2.0 * (p * l.dim * l.layers) as f64;
         let all = self.forward_flops_per_token() + self.attention_flops_per_token(seq_patches);
         (all - local - rest, local, rest)
     }
@@ -359,12 +330,7 @@ mod tests {
         for name in Config::PRESETS {
             Config::preset(name).unwrap().validate().unwrap();
         }
-        let expect = [
-            ("michi-1-base", 259.3e6),
-            ("michi-1-small", 511.8e6),
-            ("michi-1-medium", 1015.7e6),
-            ("michi-1-large", 2032.6e6),
-        ];
+        let expect = [("michi-1-base", 259.3e6), ("michi-1-small", 511.8e6), ("michi-1-medium", 1015.7e6), ("michi-1-large", 2032.6e6)];
         for (name, total) in expect {
             let (t, a) = Config::preset(name).unwrap().parameter_counts();
             assert!((t as f64 - total).abs() / total < 1e-3, "{}: {} params", name, t);

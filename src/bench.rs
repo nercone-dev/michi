@@ -13,17 +13,7 @@ impl Bench {
     /// `[n, k]` with `trans_b`), averaged over `iters` calls. `accumulate`
     /// adds into `C` (as weight gradients do).
     #[allow(clippy::too_many_arguments)]
-    pub fn gemm_op<B: Backend>(
-        be: &B,
-        trans_a: bool,
-        trans_b: bool,
-        m: usize,
-        n: usize,
-        k: usize,
-        c_dtype: DType,
-        accumulate: bool,
-        iters: usize,
-    ) -> f64 {
+    pub fn gemm_op<B: Backend>(be: &B, trans_a: bool, trans_b: bool, m: usize, n: usize, k: usize, c_dtype: DType, accumulate: bool, iters: usize) -> f64 {
         let a = be.alloc(DType::BF16, m * k);
         let b = be.alloc(DType::BF16, n * k);
         let c = be.alloc(c_dtype, m * n);

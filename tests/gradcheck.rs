@@ -62,9 +62,7 @@ fn weights(be: &Cpu, model: &mut Model<Cpu>, cfg: &Config, seed: u64, rng: &mut 
     model.set_weights(be, &w);
     if model.layout.moe_layers > 0 {
         let e = cfg.global.moe.as_ref().unwrap().experts;
-        let biases: Vec<Vec<f32>> = (0..model.layout.moe_layers)
-            .map(|_| (0..e).map(|_| (rng.next_f64() as f32 - 0.5) * 0.2).collect())
-            .collect();
+        let biases: Vec<Vec<f32>> = (0..model.layout.moe_layers).map(|_| (0..e).map(|_| (rng.next_f64() as f32 - 0.5) * 0.2).collect()).collect();
         model.set_router_biases(be, &biases);
     }
     w
@@ -155,10 +153,7 @@ fn compare(
         }
     }
     model.set_weights(be, w);
-    eprintln!(
-        "{}: checked {} gradients, skipped {}, worst relative error {:.3e} at {}",
-        name, checked, skipped, worst.0, worst.1
-    );
+    eprintln!("{}: checked {} gradients, skipped {}, worst relative error {:.3e} at {}", name, checked, skipped, worst.0, worst.1);
     assert!(skipped * 4 < checked, "too many samples changed the routing");
     assert!(worst.0 < 2e-2, "gradient mismatch: {}", worst.1);
 }
@@ -191,10 +186,7 @@ fn gradients_match_finite_differences_moe_without_shared_expert() {
 /// Sequence lengths that end inside a patch and on a patch boundary.
 fn embed_inputs(cfg: &Config, rng: &mut Rng) -> Vec<Vec<u16>> {
     let p = cfg.patch;
-    [1, p, 2 * p + 1, (cfg.context - 1) * p]
-        .iter()
-        .map(|&n| (0..n).map(|_| rng.below(vocab().size() as u64) as u16).collect())
-        .collect()
+    [1, p, 2 * p + 1, (cfg.context - 1) * p].iter().map(|&n| (0..n).map(|_| rng.below(vocab().size() as u64) as u16).collect()).collect()
 }
 
 /// The embedding gradient: a random linear function of the embeddings
@@ -258,10 +250,7 @@ fn stored_activations_match_recomputation() {
         };
         let base = run(&Passes::train());
         for store in [vec!["global"], vec!["local"], vec!["global", "local"]] {
-            let passes = Passes::Train {
-                store: store.iter().map(|s| s.to_string()).collect(),
-                chunk_tokens: Passes::CHUNK_TOKENS,
-            };
+            let passes = Passes::Train { store: store.iter().map(|s| s.to_string()).collect(), chunk_tokens: Passes::CHUNK_TOKENS };
             assert!(run(&passes) == base, "{}: storing {:?} changed the result", cfg.name, store);
         }
     }

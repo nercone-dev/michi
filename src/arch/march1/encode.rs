@@ -112,9 +112,8 @@ impl MediaEncoding {
 
     /// The spectrogram of audio tokens: 25 ms windows every 10 ms.
     pub fn spectrogram() -> &'static MelSpectrogram {
-        static S: std::sync::LazyLock<MelSpectrogram> = std::sync::LazyLock::new(|| {
-            MelSpectrogram::new(MediaEncoding::SAMPLE_RATE, 512, 400, 160, MediaEncoding::MELS, 0.0, 8000.0)
-        });
+        static S: std::sync::LazyLock<MelSpectrogram> =
+            std::sync::LazyLock::new(|| MelSpectrogram::new(MediaEncoding::SAMPLE_RATE, 512, 400, 160, MediaEncoding::MELS, 0.0, 8000.0));
         &S
     }
 
@@ -417,11 +416,7 @@ mod tests {
     #[test]
     fn thoughts_come_before_contents() {
         let enc = Encoder::new(None).unwrap();
-        let out = record(
-            &enc,
-            r#"{"turns":[{"role":"self","thoughts":[{"type":"data","text":"a"}],"contents":[{"type":"data","text":"b"}]}]}"#,
-        )
-        .unwrap();
+        let out = record(&enc, r#"{"turns":[{"role":"self","thoughts":[{"type":"data","text":"a"}],"contents":[{"type":"data","text":"b"}]}]}"#).unwrap();
         let s = Tokens::system;
         assert_eq!(
             tokens(&out),
@@ -445,12 +440,8 @@ mod tests {
         let enc = Encoder::new(None).unwrap();
         let (w, h) = (16, 8);
         let rgb: Vec<u8> = (0..w * h * 3).map(|i| (i % 251) as u8).collect();
-        let line = format!(
-            r#"{{"turns":[{{"role":"other","contents":[{{"type":"visual","width":{},"height":{},"base64":"{}"}}]}}]}}"#,
-            w,
-            h,
-            Base64::encode(&rgb)
-        );
+        let line =
+            format!(r#"{{"turns":[{{"role":"other","contents":[{{"type":"visual","width":{},"height":{},"base64":"{}"}}]}}]}}"#, w, h, Base64::encode(&rgb));
         let out = record(&enc, &line).unwrap();
         let t = tokens(&out);
         assert_eq!(t[3], Tokens::media(Media::VisualRow));
@@ -488,10 +479,7 @@ mod tests {
                 v.to_le_bytes()
             })
             .collect();
-        let line = format!(
-            r#"{{"turns":[{{"role":"other","contents":[{{"type":"audio","sample_rate":16000,"base64":"{}"}}]}}]}}"#,
-            Base64::encode(&pcm)
-        );
+        let line = format!(r#"{{"turns":[{{"role":"other","contents":[{{"type":"audio","sample_rate":16000,"base64":"{}"}}]}}]}}"#, Base64::encode(&pcm));
         let out = record(&enc, &line).unwrap();
         assert_eq!(out.media.len(), 5);
         assert!(out.media.iter().all(|m| m.values.len() == Media::Audio.payload()));
@@ -513,15 +501,7 @@ mod tests {
     fn document_record() {
         let enc = Encoder::new(Some("other")).unwrap();
         let out = record(&enc, r#"{"text":"é"}"#).unwrap();
-        assert_eq!(
-            tokens(&out),
-            vec![
-                Tokens::system(System::ContentStart),
-                Tokens::data(0xc3),
-                Tokens::data(0xa9),
-                Tokens::system(System::ContentEnd)
-            ]
-        );
+        assert_eq!(tokens(&out), vec![Tokens::system(System::ContentStart), Tokens::data(0xc3), Tokens::data(0xa9), Tokens::system(System::ContentEnd)]);
         assert!(out.entries.iter().all(|e| e.loss()));
     }
 
